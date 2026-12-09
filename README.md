@@ -6,3 +6,4 @@ Plan:
 - [ ] Configure project
 - [ ] Configure AI
 - [ ] Start
+- [ ] To hope that the budget will be sufficient
