@@ -22,15 +22,17 @@
   "scripts": {
     "dev": "vite --port 8000",
     "build": "vite build",
-    "preview": "vite preview",
+    "preview": "vite preview --port 8000",
+    "serve": "lerp --config server-config.json",
     "test": "vitest",
     "test:ui": "vitest --ui",
-    "test:e2e": "playwright test",
-    "dev:proxy": "lerp --config server-config.json",
+    "test:e2e": "playwright test --project=chromium",
+    "test:e2e:headed": "playwright test --project=chromium --headed",
     "test:report": "playwright show-report"
   },
   "dependencies": {
     "@lopatnov/express-reverse-proxy": "^5.4.1",
+    "cannon-es": "^0.20.0",
     "three": "^0.187.0"
   },
   "devDependencies": {

@@ -1,0 +1,211 @@
+/**
+ * Scorecard table: one column per player, one row per category.
+ *
+ * Pure DOM rendering, no framework. Event handlers are delegated on the root
+ * element once, so re-rendering the table does not lose them.
+ */
+
+import {
+  CATEGORIES,
+  scoreCategory,
+  totalScore,
+  upperBonus,
+  upperSum,
+} from '../game/rules.js';
+import { HELP } from './help.js';
+
+const UPPER_TARGET = 63;
+
+/** Short one-line rule per category, used as the native row tooltip. */
+const HINTS = Object.fromEntries(HELP.map((entry) => [entry.id, entry.hint]));
+
+/** @param {unknown} value */
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (ch) => {
+    switch (ch) {
+      case '&':
+        return '&amp;';
+      case '<':
+        return '&lt;';
+      case '>':
+        return '&gt;';
+      case '"':
+        return '&quot;';
+      default:
+        return '&#39;';
+    }
+  });
+}
+
+export class Scoreboard {
+  /**
+   * @param {HTMLElement|null} root
+   * @param {{onPick?: (playerIndex:number, catId:string)=>void, onHover?: (catId:string|null)=>void}} callbacks
+   */
+  constructor(root, { onPick, onHover, onInfo } = {}) {
+    this.root = root || null;
+    this.onPick = onPick;
+    this.onHover = onHover;
+    this.onInfo = onInfo;
+    this.lastRow = null;
+
+    if (this.root) {
+      this.root.addEventListener('click', (event) => {
+        const target = /** @type {HTMLElement|null} */ (event.target);
+
+        // "?" next to a row name — explain the combination, never score it
+        const info = target?.closest?.('button.cat-info');
+        if (info) {
+          event.preventDefault();
+          event.stopPropagation();
+          this.onInfo?.(info.dataset.cat);
+          return;
+        }
+
+        const cell = target?.closest?.('td[data-cat][data-player]');
+        if (!cell || !cell.classList.contains('potential')) return;
+        event.preventDefault();
+        this.onPick?.(Number(cell.dataset.player), cell.dataset.cat);
+      });
+
+      this.root.addEventListener('mouseover', (event) => {
+        const row = /** @type {HTMLElement|null} */ (event.target)?.closest?.('tr[data-cat]');
+        const cat = row ? row.dataset.cat : null;
+        if (cat === this.lastRow) return;
+        this.lastRow = cat;
+        this.onHover?.(cat || null);
+      });
+
+      this.root.addEventListener('mouseleave', () => {
+        if (this.lastRow === null) return;
+        this.lastRow = null;
+        this.onHover?.(null);
+      });
+    }
+  }
+
+  /**
+   * @param {{players?: any[], currentIndex?: number, dice?: number[]|null, interactive?: boolean}} state
+   */
+  render(state = {}) {
+    if (!this.root) return;
+
+    const players = Array.isArray(state.players) ? state.players : [];
+    const current = Number.isInteger(state.currentIndex) ? state.currentIndex : -1;
+    const dice = Array.isArray(state.dice) && state.dice.length === 5 ? state.dice : null;
+    const interactive = state.interactive !== false;
+
+    if (players.length === 0) {
+      this.root.innerHTML = '';
+      return;
+    }
+
+    const head = players
+      .map((player, index) => {
+        const active = index === current;
+        return `<th class="pl ${active ? 'active-col' : ''}" data-player="${index}">
+          <span class="pl-name">${escapeHtml(player.name)}</span>
+          <span class="pl-total">${totalScore(player.card)}</span>
+        </th>`;
+      })
+      .join('');
+
+    const cell = (player, index, catId) => {
+      const active = index === current;
+      const value = player.card ? player.card[catId] : null;
+      const classes = ['val'];
+      if (active) classes.push('active-col');
+
+      if (value !== null && value !== undefined) {
+        classes.push('recorded');
+        if (value === 0) classes.push('zero');
+        return `<td class="${classes.join(' ')}" data-player="${index}" data-cat="${catId}">${value}</td>`;
+      }
+
+      if (dice && active && interactive) {
+        const potential = scoreCategory(catId, dice);
+        classes.push('potential');
+        if (potential === 0) classes.push('zero');
+        return `<td class="${classes.join(' ')}" data-player="${index}" data-cat="${catId}">${potential}</td>`;
+      }
+
+      classes.push('empty');
+      return `<td class="${classes.join(' ')}" data-player="${index}" data-cat="${catId}">·</td>`;
+    };
+
+    const categoryRow = (cat) =>
+      `<tr class="cat-row ${cat.section}" data-cat="${cat.id}" data-section="${cat.section}" title="${escapeHtml(HINTS[cat.id] || '')}">
+        <th class="cat-name" scope="row">
+          <button class="cat-info" type="button" data-cat="${cat.id}" aria-label="Что это за комбинация: ${escapeHtml(cat.name)}" title="${escapeHtml(HINTS[cat.id] || '')}">?</button>
+          <span class="cat-label">${escapeHtml(cat.name)}</span>
+        </th>
+        ${players.map((player, index) => cell(player, index, cat.id)).join('')}
+      </tr>`;
+
+    const upper = CATEGORIES.filter((cat) => cat.section === 'upper');
+    const lower = CATEGORIES.filter((cat) => cat.section === 'lower');
+
+    const subtotalRow = `<tr class="sub-row">
+      <th class="cat-name" scope="row">Сумма верхней</th>
+      ${players
+        .map((player, index) => {
+          const active = index === current;
+          return `<td class="val sum ${active ? 'active-col' : ''}" data-player="${index}">${upperSum(player.card)}</td>`;
+        })
+        .join('')}
+    </tr>`;
+
+    const bonusRow = `<tr class="bonus-row">
+      <th class="cat-name" scope="row">Бонус <span class="bonus-hint">+35</span></th>
+      ${players
+        .map((player, index) => {
+          const active = index === current;
+          const sum = upperSum(player.card);
+          const bonus = upperBonus(player.card);
+          const progress = Math.min(sum, UPPER_TARGET);
+          const pct = Math.round((progress / UPPER_TARGET) * 100);
+          const done = bonus > 0;
+          return `<td class="val bonus ${active ? 'active-col' : ''} ${done ? 'earned' : ''}" data-player="${index}" title="Верхняя секция ${sum} из ${UPPER_TARGET}">
+            <span class="bonus-value">${done ? '+35' : ''}</span>
+            <span class="bonus-progress"><span class="bonus-bar" style="--pct:${pct}%"></span><span class="bonus-num">${progress}/${UPPER_TARGET}</span></span>
+          </td>`;
+        })
+        .join('')}
+    </tr>`;
+
+    const totalRow = `<tr class="total-row">
+      <th class="cat-name" scope="row">Итого</th>
+      ${players
+        .map((player, index) => {
+          const active = index === current;
+          return `<td class="val total ${active ? 'active-col' : ''}" data-player="${index}">${totalScore(player.card)}</td>`;
+        })
+        .join('')}
+    </tr>`;
+
+    const sectionHeading = (title) =>
+      `<tr class="section-row"><th class="section-name" colspan="${players.length + 1}">${title}</th></tr>`;
+
+    this.root.innerHTML = `<div class="sb-scroll">
+      <table class="sb-table">
+        <thead>
+          <tr>
+            <th class="cat-head" scope="col">Категория</th>
+            ${head}
+          </tr>
+        </thead>
+        <tbody>
+          ${sectionHeading('Верхняя секция')}
+          ${upper.map(categoryRow).join('')}
+          ${subtotalRow}
+          ${bonusRow}
+          ${sectionHeading('Нижняя секция')}
+          ${lower.map(categoryRow).join('')}
+          ${totalRow}
+        </tbody>
+      </table>
+    </div>`;
+  }
+}
+
+export default Scoreboard;

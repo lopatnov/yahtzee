@@ -1,13 +1,117 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ru">
   <head>
-    <meta charset="utf-8">
-    <title>My first three.js app</title>
-    <style>
-      body { margin: 0; }
-    </style>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#120d09" />
+    <meta
+      name="description"
+      content="Атмосферная 3D-игра в покер на костях: от 1 до 4 игроков, люди и ИИ, 13 раундов."
+    />
+    <link rel="icon" href="data:," />
+    <title>Покер на костях — Yahtzee</title>
   </head>
   <body>
-    <script type="module" src="/index.js"></script>
+    <div id="stage" class="stage"></div>
+    <canvas id="confetti" class="confetti" aria-hidden="true"></canvas>
+
+    <header id="hud" class="hud hidden">
+      <div class="hud-chips">
+        <div class="chip">
+          <span class="chip-label">Игрок</span>
+          <span id="hud-player" class="chip-value">—</span>
+        </div>
+        <div class="chip">
+          <span class="chip-label">Раунд</span>
+          <span id="hud-round" class="chip-value">1 / 13</span>
+        </div>
+        <div class="chip">
+          <span class="chip-label">Броски</span>
+          <span id="hud-rolls" class="chip-value">3</span>
+        </div>
+      </div>
+      <div class="hud-actions">
+        <button id="roll-btn" class="btn btn-roll" type="button">
+          <svg class="cup-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path
+              d="M4.6 8.4h14.8l-1.9 9.9a2.2 2.2 0 0 1-2.16 1.8H8.66a2.2 2.2 0 0 1-2.16-1.8L4.6 8.4Z"
+              fill="currentColor"
+            />
+            <rect x="3.4" y="6.4" width="17.2" height="2.8" rx="1.4" fill="currentColor" />
+            <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+              <rect x="6.4" y="1.6" width="5.2" height="5.2" rx="1.3" transform="rotate(-10 9 4.2)" />
+              <rect x="12.2" y="2.4" width="4.8" height="4.8" rx="1.2" transform="rotate(12 14.6 4.8)" />
+            </g>
+            <g fill="currentColor">
+              <circle cx="7.6" cy="3.2" r="0.72" />
+              <circle cx="10.4" cy="4.6" r="0.72" />
+              <circle cx="13.4" cy="3.9" r="0.68" />
+              <circle cx="15.9" cy="5.3" r="0.68" />
+            </g>
+            <path d="M8 11.2h8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity="0.5" />
+          </svg>
+          <span class="roll-label">Бросить</span>
+        </button>
+        <button
+          id="music-btn"
+          class="btn btn-ghost"
+          type="button"
+          aria-pressed="true"
+          title="Музыка"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" class="icon-note">
+            <path
+              d="M9 17.5a2.5 2.5 0 1 1-1.6-2.34V6.2l9-1.7v8.6a2.5 2.5 0 1 1-1.6-2.34"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </button>
+        <button
+          id="music-next-btn"
+          class="btn btn-ghost"
+          type="button"
+          title="Следующая мелодия"
+          aria-label="Следующая мелодия"
+        >
+          ⏭
+        </button>
+        <button
+          id="mute-btn"
+          class="btn btn-ghost"
+          type="button"
+          aria-pressed="false"
+          title="Звук включён"
+        >
+          ♪
+        </button>
+        <button
+          id="help-btn"
+          class="btn btn-ghost btn-help"
+          type="button"
+          title="Правила комбинаций"
+          aria-label="Правила комбинаций"
+        >
+          ?
+        </button>
+      </div>
+    </header>
+
+    <section id="help-panel" class="help-panel hidden" role="dialog" aria-modal="true" aria-labelledby="help-title"></section>
+
+    <aside id="scorecard" class="scorecard hidden">
+      <div id="scoreboard"></div>
+    </aside>
+
+    <div id="banner" class="banner" aria-live="polite"></div>
+
+    <section id="setup" class="setup"></section>
+
+    <div id="final" class="final hidden"></div>
+
+    <script type="module" src="/main.js"></script>
   </body>
 </html>

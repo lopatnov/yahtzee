@@ -1,0 +1,162 @@
+/**
+ * Entry point: boots the setup screen, creates the 3D table and starts the game.
+ */
+
+import './styles.scss';
+import { DiceTable } from './scene/DiceTable.js';
+import { audio } from './scene/audio.js';
+import { Game } from './game/Game.js';
+import { renderSetup } from './ui/setup.js';
+
+const params = new URLSearchParams(window.location.search);
+const fast = params.get('fast') === '1';
+
+/** Exposed for tests / debugging. */
+window.__yahtzee = {
+  game: { phase: 'setup', round: 0, currentPlayer: 0, players: [] },
+  table: null,
+};
+
+/** @type {any} */
+let table = null;
+/** @type {any} */
+let game = null;
+let started = false;
+
+/**
+ * Minimal stand-in used when WebGL is unavailable, so the rules and the flow
+ * still work (random dice, no visuals).
+ */
+function createFallbackTable() {
+  const values = [1, 1, 1, 1, 1];
+  const held = [false, false, false, false, false];
+  const listeners = [];
+  return {
+    values,
+    held,
+    isRolling: false,
+    async roll() {
+      this.isRolling = true;
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      for (let i = 0; i < 5; i += 1) {
+        if (!held[i]) values[i] = 1 + Math.floor(Math.random() * 6);
+      }
+      this.isRolling = false;
+      return values.slice();
+    },
+    toggleHeld(index) {
+      held[index] = !held[index];
+    },
+    setHeld(index, value) {
+      held[index] = !!value;
+    },
+    isHeld(index) {
+      return held[index];
+    },
+    onDieClick(cb) {
+      listeners.push(cb);
+    },
+    setInteractive() {},
+    highlightDice() {},
+    setDiceSet() {},
+    setTimeScale() {},
+    celebrate() {},
+    async resetHeld() {
+      held.fill(false);
+    },
+  };
+}
+
+function ensureTable() {
+  if (table) return table;
+  const container = document.getElementById('stage');
+  try {
+    table = new DiceTable(container, { timeScale: fast ? 4 : 1 });
+  } catch (error) {
+    console.warn('[yahtzee] 3D table unavailable, using a placeholder table', error);
+    table = createFallbackTable();
+  }
+  window.__yahtzee.table = table;
+  return table;
+}
+
+/** Above this width the scorecard is docked on the right and eats canvas space. */
+const DOCKED_PANEL_MIN_WIDTH = 900;
+/** Breathing room between the table and the panel edge. */
+const VIEW_INSET_MARGIN = 16;
+
+/**
+ * Keep the dice clear of the scorecard: when the panel is docked on the right
+ * (wide screens, panel visible) reserve its width on the canvas so the table
+ * recentres in the free area. On narrow screens the panel is a bottom sheet and
+ * the full width stays usable, so the inset goes back to 0.
+ */
+function updateViewInset() {
+  if (!table || typeof table.setViewInset !== 'function') return;
+  let inset = 0;
+  const panel = document.getElementById('scorecard');
+  const wide = window.innerWidth > DOCKED_PANEL_MIN_WIDTH;
+  // note: offsetParent is always null for position: fixed, so measure instead
+  const visible = !!panel && !panel.classList.contains('hidden');
+  if (wide && visible) {
+    const rect = panel.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      // width plus the gap the panel leaves on the right edge of the viewport
+      const occupied = window.innerWidth - rect.left;
+      inset = Math.round(occupied) + VIEW_INSET_MARGIN;
+    }
+  }
+  table.setViewInset(inset);
+}
+
+let insetRaf = 0;
+function queueViewInset() {
+  if (insetRaf) return;
+  const run = () => {
+    insetRaf = 0;
+    updateViewInset();
+  };
+  insetRaf =
+    typeof requestAnimationFrame === 'function' ? requestAnimationFrame(run) : setTimeout(run, 16);
+}
+
+async function startGame(players) {
+  if (started) return;
+  started = true;
+
+  audio.unlock();
+
+  document.getElementById('setup')?.classList.add('hidden');
+  document.getElementById('hud')?.classList.remove('hidden');
+  document.getElementById('scorecard')?.classList.remove('hidden');
+
+  const stage = ensureTable();
+  updateViewInset();
+  window.addEventListener('resize', queueViewInset);
+  window.addEventListener('orientationchange', queueViewInset);
+  if (typeof ResizeObserver !== 'undefined' && document.getElementById('scorecard')) {
+    new ResizeObserver(() => queueViewInset()).observe(document.getElementById('scorecard'));
+  }
+
+  // Clicking a die toggles "held" — only after the first roll of the turn.
+  game = new Game({ table: stage, players, fast });
+  window.__yahtzee.game = game;
+
+  if (typeof stage.onDieClick === 'function') {
+    stage.onDieClick((index) => {
+      if (!game || game.phase !== 'playing' || game.busy) return;
+      if (!game.dice) return; // no holds before the first throw
+      const player = game.current;
+      if (!player || player.isBot || game.rollsLeft <= 0) return;
+      audio.unlock();
+      audio.click();
+      stage.toggleHeld(index);
+      game.render();
+    });
+  }
+
+  await game.start();
+}
+
+const setupEl = document.getElementById('setup');
+renderSetup(setupEl, { onStart: ({ players }) => startGame(players) });

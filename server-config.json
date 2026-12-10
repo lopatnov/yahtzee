@@ -1,5 +1,6 @@
 {
   "port": 8000,
-  "folders": "./src",
-  "hotReload": true
+  "folders": "./dist",
+  "hotReload": false,
+  "logging": false
 }
