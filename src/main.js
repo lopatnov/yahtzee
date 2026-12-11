@@ -145,13 +145,25 @@ async function startGame(players) {
   if (typeof stage.onDieClick === 'function') {
     stage.onDieClick((index) => {
       if (!game || game.phase !== 'playing' || game.busy) return;
-      if (!game.dice) return; // no holds before the first throw
       const player = game.current;
-      if (!player || player.isBot || game.rollsLeft <= 0) return;
+      if (!player || player.isBot) return;
+      // Allow unholding a die even when game.dice is null (e.g. after scoring).
+      // New holds require dice to exist (first throw must happen first).
+      // New holds need a roll first; unholding is always allowed.
+      if (!game.dice && !stage.isHeld(index)) return;
       audio.unlock();
       audio.click();
       stage.toggleHeld(index);
       game.render();
+    });
+  }
+
+  // Clicking the cup starts a roll (same behaviour as #roll-btn)
+  if (typeof stage.onCupClick === 'function') {
+    stage.onCupClick(() => {
+      if (game && !game.busy && game.phase === 'playing' && game.current && !game.current.isBot && game.rollsLeft > 0 && !stage.isRolling) {
+        game.humanRoll();
+      }
     });
   }
 

@@ -10,6 +10,7 @@
  *   table.toggleHeld(i) / setHeld(i, bool) / isHeld(i) / table.held -> boolean[]
  *   table.resetHeld()               -> Promise<void>
  *   table.onDieClick(cb)            // cb(index) — the game decides what to do
+ *   table.onCupClick(cb)            // cb() — clicking the cup starts a roll
  *   table.setInteractive(false)
  *   table.highlightDice([0,2])
  *   table.setDiceSet(0..3)
@@ -25,10 +26,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass';
 import * as CANNON from 'cannon-es';
 
 import { audio } from './audio.js';
@@ -63,19 +64,26 @@ const REST_Z = -0.35;
 const REST_GAP = 1.3;
 
 // ---- dice cup ------------------------------------------------------
-// A real leather shaker: wide enough that a 1-unit die never touches the
-// wall, and tall enough to hold five of them below the rim.
-const CUP_TOP_R = 1.25;
-const CUP_BOT_R = 1.05;
-const CUP_H = 2.2;
-const CUP_DIE_SCALE = 0.55; // dice shrink while they are inside the cup
-const CUP_REST = new THREE.Vector3(-4.2, CUP_H / 2 + 0.02, 2.45);
-const CUP_PICK = new THREE.Vector3(-2.1, CUP_H / 2 + 0.9, 0.45);
-const CUP_SHAKE = new THREE.Vector3(-2.1, CUP_H / 2 + 2.0, 0.45);
-const CUP_POUR = new THREE.Vector3(-2.15, 2.55, 0.4);
-const CUP_POUR_TILT = -2.2; // around Z, mouth ends up facing the felt
-const CUP_PHASE_TIME = { gather: 0.7, shake: 0.95, carry: 0.3, pour: 0.55, back: 0.65 };
-const CUP_TOTAL_TIME = 3.15;
+// Substantial leather shaker — clearly bigger than the wooden rail (RIM=1.3,
+// RIM_H=0.42): diameter ≈ 1.9, height ≈ 2.3 (5.5× rail height).
+// Stands on the LEFT wooden frame, pulled along the rim toward the near edge
+// (z = 2.0, still well clear of the front rim at z ≈ 4.65).
+const CUP_TOP_R = 0.95;
+const CUP_BOT_R = 0.8;
+const CUP_H = 2.3;
+const CUP_DIE_SCALE = 0.34; // dice shrink while inside the cup
+// Rest position: on the left wooden frame.
+const CUP_REST_Z = 2.0; // near-edge end of the LEFT rim (front rim is at z ≈ 4.65)
+const CUP_REST = new THREE.Vector3(-(FELT_W / 2 + RIM * 0.55), RIM_H + CUP_H / 2, CUP_REST_Z);
+// Pick-up point: lift cup up and slightly toward centre before shaking
+const CUP_PICK = new THREE.Vector3(-(FELT_W / 2 + RIM * 0.2), CUP_H / 2 + 1.2, CUP_REST_Z);
+// Shake spot: lifted higher for visibility
+const CUP_SHAKE = new THREE.Vector3(-(FELT_W / 2 + RIM * 0.15), CUP_H / 2 + 1.8, CUP_REST_Z);
+// Pour point: above the felt centre-left, well away from the cup rest
+const CUP_POUR = new THREE.Vector3(-1.8, 2.8, 0.4);
+const CUP_POUR_TILT = -2.5; // mouth faces down onto the felt
+const CUP_PHASE_TIME = { gather: 0.7, shake: 0.95, carry: 0.3, pour: 0.55, back: 0.45 };
+const CUP_TOTAL_TIME = 3.0;
 const CUP_MIN_TOTAL = 0.35;
 
 // material slot order of BoxGeometry / RoundedBoxGeometry: +X, -X, +Y, -Y, +Z, -Z
@@ -94,6 +102,10 @@ const UP = new THREE.Vector3(0, 1, 0);
 const GOLD = new THREE.Color(0xffc056);
 const WHITE = new THREE.Color(0xffffff);
 const FIXED_STEP = 1 / 120;
+// A settled die is readable only when one of its six face normals is (nearly)
+// exactly parallel to world up. Below this the die is leaning on another die or
+// the rim — standing on an edge, with no value on top.
+const FLAT_DOT = 0.999;
 
 const clamp = (v, min, max) => (v < min ? min : v > max ? max : v);
 const rand = (min, max) => min + Math.random() * (max - min);
@@ -102,6 +114,7 @@ const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) 
 const _v3 = new THREE.Vector3();
 const _q1 = new THREE.Quaternion();
 const _q2 = new THREE.Quaternion();
+const _q3 = new THREE.Quaternion();
 
 /* ------------------------------------------------------------------ */
 /* class                                                              */
@@ -130,6 +143,8 @@ export class DiceTable {
     this._hover = -1;
     this._interactive = true;
     this._onDieClick = null;
+    this._onCupClick = null;
+    this._cupHovered = false;
     this._rollPromise = null;
     this._rollResolve = null;
     this._rollTime = 0;
@@ -195,7 +210,11 @@ export class DiceTable {
     this.scene.background = new THREE.Color(0x05060a);
     this.scene.fog = new THREE.FogExp2(0x05060a, 0.018);
 
-    this._baseFov = 44;
+    // 44 was tuned for a cup resting at z = 0.3; the cup now stands further
+    // along the left rim toward the near edge (z = 2.0), which pushes it closer
+    // to the camera and therefore further left on screen — widen the framing a
+    // touch so the whole shaker stays inside the canvas.
+    this._baseFov = 46;
     this.camera = new THREE.PerspectiveCamera(this._baseFov, width / height, 0.6, 120);
     this._camTarget = new THREE.Vector3(0, 0.3, 0.85);
     const dist = 16.5;
@@ -309,7 +328,7 @@ export class DiceTable {
   _buildPhysics() {
     this.world = new CANNON.World({ gravity: new CANNON.Vec3(0, -32, 0), allowSleep: true });
     this.world.broadphase = new CANNON.SAPBroadphase(this.world);
-    this.world.solver.iterations = 14;
+    this.world.solver.iterations = 20;
     this.world.solver.tolerance = 0.001;
     this.world.defaultContactMaterial.friction = 0.32;
     this.world.defaultContactMaterial.restitution = 0.22;
@@ -532,7 +551,7 @@ export class DiceTable {
         angularDamping: 0.22,
         allowSleep: true,
       });
-      body.sleepSpeedLimit = 0.24;
+      body.sleepSpeedLimit = 0.18;
       body.sleepTimeLimit = 0.35;
       body.position.set(this._restX(i), HALF, REST_Z);
       const q = this._quatForValue(1 + (i % 6), rand(-0.14, 0.14));
@@ -592,12 +611,15 @@ export class DiceTable {
         -((event.clientY - rect.top) / rect.height) * 2 + 1,
       );
       this._pointerInside = true;
+      this._updateHover();
     };
 
     this._onPointerLeave = () => {
       this._pointerInside = false;
       this._pointer.set(-10, -10);
       this._setHover(-1);
+      this._cupHovered = false;
+      this._resetCupHighlight();
     };
 
     this._onPointerDown = (event) => {
@@ -614,6 +636,10 @@ export class DiceTable {
       const dy = event.clientY - this._pointerDown.y;
       if (dx * dx + dy * dy > 64) return;
       if (performance.now() - this._pointerDown.t > 650) return;
+
+      // Check cup click first (before die picking)
+      if (this._checkCupClick(event.clientX, event.clientY)) return;
+
       const index = this._pick(event.clientX, event.clientY);
       if (index >= 0) {
         audio.click();
@@ -635,6 +661,27 @@ export class DiceTable {
     }
   }
 
+  /** Check if pointer hit the cup group. Returns true if cup was clicked. */
+  _checkCupClick(clientX, clientY) {
+    if (this._rolling || !this._cup || this._cup.released === false && this._cup.phase !== 'idle') return false;
+    const canvas = this.renderer.domElement;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return false;
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    this.camera.updateMatrixWorld();
+    this._raycaster.setFromCamera(ndc, this.camera);
+    const hits = this._raycaster.intersectObject(this._cup.group, true);
+    if (hits.length > 0) {
+      // Trigger cup click handler
+      if (typeof this._onCupClick === 'function') this._onCupClick();
+      return true;
+    }
+    return false;
+  }
+
   _pick(clientX, clientY) {
     const canvas = this.renderer.domElement;
     const rect = canvas.getBoundingClientRect();
@@ -645,7 +692,7 @@ export class DiceTable {
     );
     this.camera.updateMatrixWorld();
     this._raycaster.setFromCamera(ndc, this.camera);
-    const meshes = this._dice.filter((d) => !d.cup && !d.held).map((d) => d.mesh);
+    const meshes = this._dice.filter((d) => !d.cup).map((d) => d.mesh);
     const hits = this._raycaster.intersectObjects(meshes, false);
     if (!hits.length) return -1;
     const idx = hits[0].object.userData.dieIndex;
@@ -689,6 +736,11 @@ export class DiceTable {
     });
     this._startCupSequence(loose);
     return this._rollPromise;
+  }
+
+  /** Register a callback for clicks on the cup itself. */
+  onCupClick(cb) {
+    this._onCupClick = typeof cb === 'function' ? cb : null;
   }
 
   /* ---------------------------------------------------------------- */
@@ -772,6 +824,28 @@ export class DiceTable {
     group.rotation.set(0, 0.2, -0.05);
     this.scene.add(group);
 
+    // Store original materials for hover highlight
+    this._cupOriginalMaterials = {
+      rimMat: rim.material,
+      bandMat: bandMesh.material,
+    };
+
+    // Static physics collider for the cup rest position — prevents dice from
+    // ever landing inside the cup volume. cannon-es bodies have no `active`
+    // flag: the body simply stays in the world for good, which is exactly what
+    // we want (resting dice can never end up inside the cup volume).
+    const cupColShape = new CANNON.Cylinder(CUP_BOT_R - 0.05, CUP_TOP_R - 0.05, CUP_H * 0.6, 16);
+    this._cupCollider = new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC });
+    this._cupCollider.addShape(cupColShape);
+    this._cupCollider.collisionFilterGroup = 2; // separate group
+    this._cupCollider.collisionFilterMask = 1; // only collide with dice (group 1)
+    this._cupCollider.position.set(
+      CUP_REST.x,
+      RIM_H + CUP_H * 0.3,
+      CUP_REST.z,
+    );
+    this.world.addBody(this._cupCollider);
+
     this._cup = {
       group,
       height,
@@ -800,8 +874,24 @@ export class DiceTable {
   /** Cup-local resting spot of die `k` of `count` inside the cup. */
   _cupSlot(k, count) {
     const angle = (k / Math.max(1, count)) * Math.PI * 2 + 0.5;
-    const r = count > 1 ? 0.34 : 0;
-    return new THREE.Vector3(Math.cos(angle) * r, -0.62, Math.sin(angle) * r);
+    // Packing ring: radial distance ≤ 0.36, i.e. well inside the inner lining
+    // (topR-0.05 = 0.90, botR-0.05 = 0.75) even with the die half-diagonal.
+    // Dice sit low: local y ∈ [-0.85, -0.55], rim is at +1.15 local → nothing
+    // pokes out while the cup is shaken.
+    const r = count > 1 ? 0.36 : 0;
+    const y = -0.7;
+    return new THREE.Vector3(Math.cos(angle) * r, y, Math.sin(angle) * r);
+  }
+
+  /**
+   * Cup-local inner radius at height `y` (the lining frustum runs from
+   * topR-0.05 = 0.90 at y = +1.15 down to botR-0.05 = 0.75 at y = -1.15).
+   */
+  _cupInnerRadius(y) {
+    const topR = CUP_TOP_R - 0.05;
+    const botR = CUP_BOT_R - 0.05;
+    const t = clamp((y + CUP_H / 2) / CUP_H, 0, 1);
+    return botR + (topR - botR) * t;
   }
 
   /** World point of a cup-local point (the cup matrix must be current). */
@@ -851,7 +941,11 @@ export class DiceTable {
       die.body.sleep();
       // out of the simulation entirely: only the cup animation moves it now
       this._detachBody(die);
+      // Apply cup scale immediately when entering the cup
+      die.mesh.scale.setScalar(CUP_DIE_SCALE);
     }
+    // The static cup collider stays in the world the whole time (cannon-es has
+    // no `.active` flag): resting dice can never end up inside the cup volume.
     this._enterCupPhase('gather');
     audio.diceHit(0.2);
   }
@@ -869,8 +963,11 @@ export class DiceTable {
   }
 
   /**
-   * Pour the dice out of the mouth onto the felt. Spawn points sit just below
-   * the mouth, at least 1.05 apart, so nothing overlaps and nothing flies off.
+   * Pour the dice out of the mouth onto the felt. Spawn points are collision-free:
+   * pairwise distance ≥ 1.15, all inside felt bounds, y ≈ 1.2, ≥ 1.4 from cup.
+   * Every die gets a genuinely random orientation and a strong tumble, otherwise
+   * the rest-row orientation from _buildDice would survive the whole roll.
+   * Cup retreats immediately to clear the landing zone.
    */
   _releaseDice() {
     const cup = this._cup;
@@ -881,8 +978,10 @@ export class DiceTable {
     group.updateMatrixWorld(true);
     const mouth = this._cupToWorld(new THREE.Vector3(0, cup.height / 2 - 0.25, 0));
     const count = cup.dice.length;
-    const baseY = Math.max(HALF + 0.45, mouth.y - 0.32);
-    const radius = 0.9; // pentagon: neighbouring dice are 1.06 apart
+
+    // Collision-free spawn positions
+    const baseY = 1.2; // dropped from well above the felt — plenty of energy
+    const radius = 1.15; // ensures pairwise distance ≥ 1.15 for pentagon
     const phase0 = rand(0, Math.PI * 2);
 
     const spawns = [];
@@ -890,14 +989,32 @@ export class DiceTable {
       const a = phase0 + (k / Math.max(1, count)) * Math.PI * 2;
       const p = new THREE.Vector3(
         mouth.x + Math.cos(a) * radius,
-        baseY + k * 0.07,
+        baseY,
         mouth.z + Math.sin(a) * radius,
       );
-      p.x = clamp(p.x, -FELT_W / 2 + 0.9, FELT_W / 2 - 0.9);
-      p.z = clamp(p.z, -FELT_D / 2 + 0.9, FELT_D / 2 - 0.9);
+      // Clamp inside felt with margin
+      p.x = clamp(p.x, -FELT_W / 2 + 0.7, FELT_W / 2 - 0.7);
+      p.z = clamp(p.z, -FELT_D / 2 + 0.7, FELT_D / 2 - 0.7);
+      // Ensure ≥ 1.4 units from cup rest position
+      const dx = p.x - cup.rest.x;
+      const dz = p.z - cup.rest.z;
+      const distFromCup = Math.sqrt(dx * dx + dz * dz);
+      if (distFromCup < 1.4) {
+        const pushAngle = Math.atan2(dz, dx);
+        p.x += Math.cos(pushAngle) * (1.4 - distFromCup + 0.2);
+        p.z += Math.sin(pushAngle) * (1.4 - distFromCup + 0.2);
+      }
       spawns.push(p);
     }
 
+    // Immediately move cup away from the pour point toward its rest position
+    // so it clears the landing zone fast (≥ 1.2 units from any die within 150 ms)
+    const retreatDir = new THREE.Vector3().subVectors(cup.rest, group.position).normalize();
+    group.position.add(retreatDir.multiplyScalar(2.5));
+    group.position.y = Math.max(group.position.y, cup.rest.y + 0.8);
+
+    // Rim-relative "towards the table centre" direction, plus the spawn angle of
+    // each die, so every die is thrown inward but with its own random spread.
     const toCentre = Math.atan2(-mouth.z, -mouth.x);
     cup.dice.forEach((index, k) => {
       const die = this._dice[index];
@@ -905,18 +1022,26 @@ export class DiceTable {
       const p = spawns[k];
       die.cup = false;
       die.mesh.scale.setScalar(1);
+
+      // Genuinely random orientation: no face of the old rest row survives.
+      const q = new THREE.Quaternion().setFromEuler(
+        new THREE.Euler(rand(0, Math.PI * 2), rand(0, Math.PI * 2), rand(0, Math.PI * 2)),
+      );
       die.mesh.position.copy(p);
+      die.mesh.quaternion.copy(q);
       die.mesh.updateMatrixWorld();
 
       body.position.set(p.x, p.y, p.z);
-      const q = die.mesh.quaternion;
       body.quaternion.set(q.x, q.y, q.z, q.w);
+      // Horizontal throw toward the felt centre, vertical drop, hard tumble.
+      const throwAngle = toCentre + rand(-0.55, 0.55);
+      const speed = rand(0.8, 2.6);
       body.velocity.set(
-        Math.cos(toCentre + rand(-0.55, 0.55)) * rand(0.5, 2.0) + rand(-0.3, 0.3),
-        rand(-1.4, -0.6),
-        Math.sin(toCentre + rand(-0.55, 0.55)) * rand(0.5, 2.0) + rand(-0.3, 0.3),
+        Math.cos(throwAngle) * speed,
+        rand(-3.5, -1.5),
+        Math.sin(throwAngle) * speed,
       );
-      body.angularVelocity.set(rand(-6, 6), rand(-6, 6), rand(-6, 6));
+      body.angularVelocity.set(rand(-14, 14), rand(-14, 14), rand(-14, 14));
       body.force.setZero();
       body.torque.setZero();
       this._attachBody(die);
@@ -948,6 +1073,7 @@ export class DiceTable {
         rx = Math.sin(this._elapsed * 26) * 0.03 * dig;
         bob = Math.sin(this._elapsed * 30) * 0.02 * dig;
       }
+      // Slow idle breathing sway
       group.position.set(
         cup.rest.x,
         cup.rest.y + Math.sin(this._elapsed * 0.85) * 0.004 + bob,
@@ -1013,23 +1139,35 @@ export class DiceTable {
     }
 
     if (cup.phase === 'shake') {
-      // gentle hand rocking: slow circular sway, never a violent jitter
+      // Smooth shake: ~7 Hz primary, amplitudes reduced for less jerkiness
       cup.shakeT += used;
       const env = Math.sin(Math.PI * t);
-      const s = cup.shakeT * Math.PI * 2;
-      const rz = Math.sin(s * 2.1) * 0.12 * env;
-      const rx = Math.sin(s * 1.7 + 1.1) * 0.09 * env;
+      const st = cup.shakeT;
+
+      // Combined frequency shake: ~7 Hz primary + ~7 Hz second harmonic
+      const tiltZ = (Math.sin(st * 44.0) * 0.22 + Math.sin(st * 44.0) * 0.08) * env;
+      const tiltX = (Math.sin(st * 44.0 + 1.1) * 0.22 + Math.sin(st * 44.0 + 0.7) * 0.08) * env;
+      // Vertical jitter ±0.04
+      const jittY = Math.sin(st * 44.0) * 0.04 * env;
+      // Lateral jitter ±0.05
+      const jittX = Math.sin(st * 44.0 + 0.5) * 0.05 * env;
+      const jittZ = Math.cos(st * 44.0 + 1.3) * 0.05 * env;
+
       group.position.copy(CUP_SHAKE);
-      group.position.x += Math.sin(s * 0.9) * 0.08 * env;
-      group.position.z += Math.cos(s * 0.75) * 0.06 * env;
-      group.position.y += Math.sin(s * 1.3) * 0.05 * env;
-      group.rotation.set(rx, cup.yaw, rz);
+      group.position.x += jittX;
+      group.position.y += jittY;
+      group.position.z += jittZ;
+      group.rotation.set(tiltX, cup.yaw, tiltZ);
       group.updateMatrixWorld(true);
-      this._placeDiceInSlots(cup, used, 0.05 * env, 1);
+
+      // Dice bouncing inside the cup
+      this._placeDiceInSlots(cup, used, 0.12 * env, 2.5);
+
+      // Throaty rattle: diceHit every ~0.09–0.16 s
       cup.rattle -= used;
       if (cup.rattle <= 0) {
-        cup.rattle = rand(0.16, 0.28);
-        audio.diceHit(rand(0.08, 0.15));
+        cup.rattle = rand(0.09, 0.16);
+        audio.diceHit(rand(0.15, 0.35));
       }
       return;
     }
@@ -1056,7 +1194,7 @@ export class DiceTable {
       return;
     }
 
-    // 'back': return to its resting spot on the table
+    // 'back': return to its resting spot on the LEFT frame — fast retreat
     const e = easeInOut(t);
     group.position.lerpVectors(cup.start.p, cup.rest, e);
     group.position.y += Math.sin(Math.PI * e) * 0.5;
@@ -1073,11 +1211,16 @@ export class DiceTable {
     for (let k = 0; k < cup.dice.length; k += 1) {
       const die = this._dice[cup.dice[k]];
       const slot = cup.slots[k];
-      const local = _v3.set(
-        slot.x + Math.sin(cup.shakeT * 7.3 + k * 2.1) * wobble,
-        slot.y + Math.cos(cup.shakeT * 6.1 + k * 1.7) * wobble * 0.6,
-        slot.z + Math.cos(cup.shakeT * 5.7 + k * 2.7) * wobble,
-      );
+      // Shake around the slot, then hard-clamp into the cup volume so a die can
+      // never poke through the leather: local y ≤ 0.7 (rim is at +1.15) and
+      // (radial + 0.20) ≤ inner radius at that height.
+      const x = slot.x + Math.sin(cup.shakeT * 7.3 + k * 2.1) * wobble;
+      const y = clamp(slot.y + Math.cos(cup.shakeT * 6.1 + k * 1.7) * wobble * 0.6, -0.85, 0.7);
+      const z = slot.z + Math.cos(cup.shakeT * 5.7 + k * 2.7) * wobble;
+      const maxR = Math.max(0, this._cupInnerRadius(y) - 0.2);
+      const radial = Math.hypot(x, z);
+      const scale = radial > maxR && radial > 1e-6 ? maxR / radial : 1;
+      const local = _v3.set(x * scale, y, z * scale);
       cup.group.localToWorld(local);
       die.mesh.position.copy(local);
       die.mesh.scale.setScalar(CUP_DIE_SCALE);
@@ -1109,6 +1252,7 @@ export class DiceTable {
       this._enterCupPhase('back');
       return;
     }
+    // 'back' complete — return to idle (the static cup collider never leaves the world)
     cup.phase = 'idle';
     cup.t = 0;
     cup.group.position.copy(cup.rest);
@@ -1215,6 +1359,7 @@ export class DiceTable {
   setInteractive(enabled) {
     this._interactive = !!enabled;
     if (!this._interactive) this._setHover(-1);
+    this._resetCupHighlight();
     this.renderer.domElement.style.cursor = '';
   }
 
@@ -1352,6 +1497,38 @@ export class DiceTable {
     return value;
   }
 
+  /**
+   * Best |dot| between a die's local face normals (rotated by `quat`) and world
+   * up. 1 = a face is exactly on top (readable), ~0.7 or less = lying on an
+   * edge/corner (unreadable).
+   */
+  _flatness(quat) {
+    _q3.set(quat.x, quat.y, quat.z, quat.w);
+    let best = 0;
+    for (let slot = 0; slot < 6; slot++) {
+      const n = LOCAL_NORMALS[slot];
+      _v3.set(n[0], n[1], n[2]).applyQuaternion(_q3);
+      const d = Math.abs(_v3.y);
+      if (d > best) best = d;
+    }
+    return best;
+  }
+
+  /**
+   * True when at least one loose die (not held, not in the cup, in the physics
+   * world) is resting cocked — on an edge, leaning on a neighbour — so its
+   * value cannot be read. Used as a guard before the roll is allowed to finish.
+   */
+  _hasCockedDie() {
+    for (let i = 0; i < 5; i++) {
+      if (this._held[i]) continue;
+      const die = this._dice[i];
+      if (die.cup || die.inWorld === false) continue;
+      if (this._flatness(die.body.quaternion) < FLAT_DOT) return true;
+    }
+    return false;
+  }
+
   /** Nearest axis-aligned orientation (used by the anti-stuck snap). */
   _stableQuaternion(quat) {
     const m = new THREE.Matrix4().makeRotationFromQuaternion(quat);
@@ -1459,6 +1636,29 @@ export class DiceTable {
     if (this._cupBusy) return; // dice are still in the shaker
     this._rollTime += simDt;
 
+    // Hard containment guard: a loose die may never leave the field, and may
+    // never sink through the felt. Clamp it back before anything else runs.
+    const boundX = FELT_W / 2 - 0.7;
+    const boundZ = FELT_D / 2 - 0.7;
+    for (let i = 0; i < 5; i++) {
+      if (this._held[i]) continue;
+      const die = this._dice[i];
+      if (die.cup || die.inWorld === false) continue;
+      const body = die.body;
+      if (body.position.x > boundX || body.position.x < -boundX) {
+        body.position.x = clamp(body.position.x, -boundX, boundX);
+        body.velocity.x *= -0.35;
+      }
+      if (body.position.z > boundZ || body.position.z < -boundZ) {
+        body.position.z = clamp(body.position.z, -boundZ, boundZ);
+        body.velocity.z *= -0.35;
+      }
+      if (body.position.y < 0.4) {
+        body.position.y = HALF;
+        if (body.velocity.y < 0) body.velocity.y = 0;
+      }
+    }
+
     if (this._fixes.length) return; // waiting for the anti-stuck snap
 
     let moving = false;
@@ -1479,6 +1679,14 @@ export class DiceTable {
       return;
     }
     if (this._stillTime > 0.26 && this._rollTime > 0.5) {
+      // Every loose die must be readable before the roll may end: a die that
+      // came to rest leaning on another die stands on its edge (y ≈ 0.55–0.7,
+      // upDot as low as 0.74), so snap them all flat first and let the
+      // _stepFixes completion call _finishRoll().
+      if (this._hasCockedDie()) {
+        this._beginFixes();
+        return;
+      }
       this._finishRoll();
       return;
     }
@@ -1487,27 +1695,89 @@ export class DiceTable {
     }
   }
 
+  /**
+   * Anti-stuck pass: every loose die is laid FLAT on the felt, resolved out of
+   * its neighbours in XZ (a die leaning on another ends up standing on its edge,
+   * with an unreadable value), clamped inside the felt and out of the cup-rest
+   * circle. The resolved positions become the start of the 0.32 s snap tween.
+   */
   _beginFixes() {
+    const ids = [];
     for (let i = 0; i < 5; i++) {
       if (this._held[i]) continue;
       const die = this._dice[i];
-      if (die.cup) continue;
+      if (die.cup || die.inWorld === false) continue;
+      ids.push(i);
+    }
+    if (!ids.length) {
+      this._finishRoll();
+      return;
+    }
+
+    // 1) candidate XZ positions, in the order the dice are drawn
+    const px = ids.map((i) => this._dice[i].body.position.x);
+    const pz = ids.map((i) => this._dice[i].body.position.z);
+
+    // 2) pairwise separation in XZ: two unit dice must be ≥ 1.0 apart on at
+    // least one axis, otherwise push them apart on the axis with the smaller gap
+    for (let pass = 0; pass < 8; pass += 1) {
+      let moved = false;
+      for (let a = 0; a < ids.length; a += 1) {
+        for (let b = a + 1; b < ids.length; b += 1) {
+          const dx = px[b] - px[a];
+          const dz = pz[b] - pz[a];
+          const adx = Math.abs(dx);
+          const adz = Math.abs(dz);
+          if (adx >= 0.99 || adz >= 0.99) continue;
+          const push = (1.0 - (adx < adz ? adx : adz)) / 2 + 0.005;
+          if (adx < adz) {
+            const s = (dx < 0 ? -1 : 1) * push;
+            px[a] -= s;
+            px[b] += s;
+          } else {
+            const s = (dz < 0 ? -1 : 1) * push;
+            pz[a] -= s;
+            pz[b] += s;
+          }
+          moved = true;
+        }
+      }
+      if (!moved) break;
+    }
+
+    // 3) keep every die on the felt and away from the cup's resting spot
+    const boundX = FELT_W / 2 - 0.7;
+    const boundZ = FELT_D / 2 - 0.7;
+    for (let k = 0; k < ids.length; k += 1) {
+      px[k] = clamp(px[k], -boundX, boundX);
+      pz[k] = clamp(pz[k], -boundZ, boundZ);
+      const dx = px[k] - CUP_REST.x;
+      const dz = pz[k] - CUP_REST.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 1.35) {
+        const angle = dist > 1e-6 ? Math.atan2(dz, dx) : rand(0, Math.PI * 2);
+        px[k] = clamp(CUP_REST.x + Math.cos(angle) * 1.35, -boundX, boundX);
+        pz[k] = clamp(CUP_REST.z + Math.sin(angle) * 1.35, -boundZ, boundZ);
+      }
+    }
+
+    // 4) build the tweens: lay every die flat (toY = HALF, no stacking)
+    for (let k = 0; k < ids.length; k += 1) {
+      const die = this._dice[ids[k]];
       const body = die.body;
       const target = this._stableQuaternion(die.mesh.quaternion);
       body.velocity.setZero();
       body.angularVelocity.setZero();
-      body.position.y = Math.max(body.position.y, HALF);
-      body.position.x = clamp(body.position.x, -FELT_W / 2 + 0.62, FELT_W / 2 - 0.62);
-      body.position.z = clamp(body.position.z, -FELT_D / 2 + 0.62, FELT_D / 2 - 0.62);
-      // a die resting on top of another keeps its height, everything else drops flat
-      const toY = body.position.y > 1.0 ? body.position.y : HALF;
+      body.position.x = px[k];
+      body.position.z = pz[k];
+      this._syncMesh(die);
       this._fixes.push({
         body,
         mesh: die.mesh,
         from: die.mesh.quaternion.clone(),
         to: target,
         fromY: body.position.y,
-        toY,
+        toY: HALF,
         t: 0,
         dur: 0.32,
       });
@@ -1670,23 +1940,88 @@ export class DiceTable {
     // no dust layer anymore
   }
 
+  /** Update cup hover state (cursor + emissive highlight). */
   _updateHover() {
-    if (!this._interactive || !this._pointerInside) {
-      if (this._hover !== -1) this._setHover(-1);
-      return;
+    // First check cup hover
+    let cupHovered = false;
+    if (this._interactive && this._pointerInside && this._cup && !this._rolling) {
+      const canvas = this.renderer.domElement;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width && rect.height) {
+        const ndc = new THREE.Vector2(
+          ((this._pointer.x / 2 + 0.5) * rect.width + rect.left - rect.left) / rect.width * 2 - 1,
+          (-this._pointer.y / 2 + 0.5) * -2 + 1,
+        );
+        // Reconstruct NDC from stored pointer
+        const px = ((this._pointer.x + 1) / 2) * rect.width;
+        const py = ((1 - this._pointer.y) / 2) * rect.height;
+        const ndc2 = new THREE.Vector2(
+          ((px - rect.left) / rect.width) * 2 - 1,
+          -((py - rect.top) / rect.height) * 2 + 1,
+        );
+        this.camera.updateMatrixWorld();
+        this._raycaster.setFromCamera(ndc2, this.camera);
+        const hits = this._raycaster.intersectObject(this._cup.group, true);
+        cupHovered = hits.length > 0;
+      }
     }
-    this._raycaster.setFromCamera(this._pointer, this.camera);
-    const meshes = this._dice.filter((d) => !d.cup).map((d) => d.mesh);
-    const hits = this._raycaster.intersectObjects(meshes, false);
-    const index = hits.length ? hits[0].object.userData.dieIndex : -1;
-    this._setHover(index);
+
+    if (cupHovered !== this._cupHovered) {
+      this._cupHovered = cupHovered;
+      if (cupHovered) {
+        this._applyCupHighlight(true);
+        this.renderer.domElement.style.cursor = 'pointer';
+      } else {
+        this._applyCupHighlight(false);
+        // Don't change cursor here — dice hover will handle it
+      }
+    }
+
+    // Then check die hover (only if not hovering cup)
+    if (!cupHovered) {
+      if (!this._interactive || !this._pointerInside) {
+        if (this._hover !== -1) this._setHover(-1);
+        return;
+      }
+      this._raycaster.setFromCamera(this._pointer, this.camera);
+      const meshes = this._dice.filter((d) => !d.cup).map((d) => d.mesh);
+      const hits = this._raycaster.intersectObjects(meshes, false);
+      const index = hits.length ? hits[0].object.userData.dieIndex : -1;
+      this._setHover(index);
+    } else {
+      // When hovering cup, clear die hover
+      if (this._hover !== -1) this._setHover(-1);
+    }
   }
 
   _setHover(index) {
     const next = this._interactive ? index : -1;
     if (this._hover === next) return;
     this._hover = next;
-    this.renderer.domElement.style.cursor = next >= 0 ? 'pointer' : '';
+    if (!this._cupHovered) {
+      this.renderer.domElement.style.cursor = next >= 0 ? 'pointer' : '';
+    }
+  }
+
+  /** Apply emissive highlight to cup rim/band on hover. */
+  _applyCupHighlight(on) {
+    if (!this._cup || !this._cupOriginalMaterials) return;
+    const { rimMat, bandMat } = this._cupOriginalMaterials;
+    if (on) {
+      rimMat.emissive = new THREE.Color(0xffa53c);
+      rimMat.emissiveIntensity = 0.5;
+      bandMat.emissive = new THREE.Color(0xffa53c);
+      bandMat.emissiveIntensity = 0.4;
+    } else {
+      rimMat.emissive = new THREE.Color(0x000000);
+      rimMat.emissiveIntensity = 0;
+      bandMat.emissive = new THREE.Color(0x000000);
+      bandMat.emissiveIntensity = 0;
+    }
+  }
+
+  _resetCupHighlight() {
+    this._applyCupHighlight(false);
   }
 
   /**
