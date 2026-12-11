@@ -70,22 +70,143 @@ function toTexture(canvas, { srgb = true, repeat = [1, 1], anisotropy = 4 } = {}
 /* wood                                                               */
 /* ------------------------------------------------------------------ */
 
+/** Stroke a flat [x0,y0,x1,y1,…] polyline shifted down by `dy`. */
+function strokePolyline(ctx, pts, dy = 0) {
+  ctx.beginPath();
+  ctx.moveTo(pts[0], pts[1] + dy);
+  for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1] + dy);
+  ctx.stroke();
+}
+
 /**
- * Dark lacquered walnut / mahogany.
- * Returns { map, roughnessMap } where the roughness map keeps the lacquer
- * glossy (dark values) with slightly rougher grain lines.
+ * Copy offsets for a line that runs past the top / bottom edge, so a stroked
+ * fibre reappears on the other side of the (tiling) texture.
+ */
+function edgeOffsets(size, y0, amp) {
+  const offsets = [0];
+  const margin = amp + 18;
+  if (y0 - margin < 0) offsets.push(-size);
+  if (y0 + margin > size) offsets.push(size);
+  return offsets;
+}
+
+/** One long wavy grain line, sampled once and reused by colour/height/rough. */
+function grainPoints(size, y0, amp, freq, phase, jitter) {
+  const pts = [];
+  for (let x = 0; x <= size; x += 6) {
+    const t = x / size;
+    const y =
+      y0 +
+      Math.sin(t * Math.PI * 2 * freq + phase) * amp +
+      Math.sin(t * 13.3 + phase * 1.7) * jitter +
+      Math.sin(t * 41.7 + phase * 0.7) * jitter * 0.35;
+    pts.push(x, y);
+  }
+  return pts;
+}
+
+/**
+ * Low-pass the grayscale height field: separable 1-2-1 kernel, wrap-around
+ * sampling so tiled repeats stay seamless. Removes the sub-pixel height detail
+ * that a Sobel pass would turn into steep micro-normals.
+ */
+function blurHeightCanvas(ctx, w, hgt, passes = 2) {
+  const img = ctx.getImageData(0, 0, w, hgt);
+  let a = img.data;
+  const wrap = (v, m) => (v < 0 ? v + m : v >= m ? v - m : v);
+  for (let p = 0; p < passes; p++) {
+    const tmp = new Uint8ClampedArray(a.length);
+    const out = new Uint8ClampedArray(a.length);
+    for (let y = 0; y < hgt; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const l = (y * w + wrap(x - 1, w)) * 4;
+        const r = (y * w + wrap(x + 1, w)) * 4;
+        tmp[i] = tmp[i + 1] = tmp[i + 2] = (a[l] + 2 * a[i] + a[r]) >> 2;
+        tmp[i + 3] = 255;
+      }
+    }
+    for (let y = 0; y < hgt; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const t = (wrap(y - 1, hgt) * w + x) * 4;
+        const b = (wrap(y + 1, hgt) * w + x) * 4;
+        out[i] = out[i + 1] = out[i + 2] = (tmp[t] + 2 * tmp[i] + tmp[b]) >> 2;
+        out[i + 3] = 255;
+      }
+    }
+    a = out;
+  }
+  img.data.set(a);
+  ctx.putImageData(img, 0, 0);
+}
+
+/**
+ * Grayscale height canvas -> tangent-space normal map.
+ * A 3x3 Sobel pass with wrap-around sampling keeps tiled repeats seamless.
+ */
+function heightToNormalCanvas(ctx, w, hgt, strength) {
+  const src = ctx.getImageData(0, 0, w, hgt).data;
+  const out = ctx.createImageData(w, hgt);
+  const dst = out.data;
+  const k = strength / 255;
+  const at = (x, y) => {
+    const xx = x < 0 ? x + w : x >= w ? x - w : x;
+    const yy = y < 0 ? y + hgt : y >= hgt ? y - hgt : y;
+    return src[(yy * w + xx) * 4];
+  };
+  for (let y = 0; y < hgt; y++) {
+    for (let x = 0; x < w; x++) {
+      const tl = at(x - 1, y - 1);
+      const tc = at(x, y - 1);
+      const tr = at(x + 1, y - 1);
+      const ml = at(x - 1, y);
+      const mr = at(x + 1, y);
+      const bl = at(x - 1, y + 1);
+      const bc = at(x, y + 1);
+      const br = at(x + 1, y + 1);
+      // Sobel: the slope of the height field, i.e. which way the surface faces
+      const dx = (tr + 2 * mr + br) - (tl + 2 * ml + bl);
+      const dy = (bl + 2 * bc + br) - (tl + 2 * tc + tr);
+      let nx = -dx * k;
+      let ny = -dy * k;
+      const inv = 1 / Math.sqrt(nx * nx + ny * ny + 1);
+      nx *= inv;
+      ny *= inv;
+      const i = (y * w + x) * 4;
+      dst[i] = (nx * 0.5 + 0.5) * 255;
+      dst[i + 1] = (ny * 0.5 + 0.5) * 255;
+      dst[i + 2] = (inv * 0.5 + 0.5) * 255;
+      dst[i + 3] = 255;
+    }
+  }
+  const canvas = makeCanvas(w, hgt);
+  canvas.getContext('2d').putImageData(out, 0, 0);
+  return canvas;
+}
+
+/**
+ * Deep oiled walnut / mahogany, drawn three times over: the colour, a
+ * grayscale height field of the same fibres (converted to a normal map with a
+ * Sobel pass) and a roughness map for matte, oiled timber (bright values,
+ * ~0.66 base, grain lines a touch rougher) instead of a lacquered finish.
+ *
+ * Returns { map, roughnessMap, normalMap }.
  */
 export function createWoodTextures({
   size = 1024,
-  base = '#3a1a0e',
-  light = '#7a3d1c',
-  dark = '#1b0b06',
+  base = '#2b1309',
+  light = '#653013',
+  dark = '#140704',
   repeat = [3, 1.4],
+  normalStrength = 3.2,
 } = {}) {
   const colorCanvas = makeCanvas(size);
   const roughCanvas = makeCanvas(size);
+  const heightCanvas = makeCanvas(size);
   const c = ctx2d(colorCanvas);
   const r = ctx2d(roughCanvas);
+  const h = ctx2d(heightCanvas);
 
   // base + broad warmth
   const grad = c.createLinearGradient(0, 0, size, size * 0.35);
@@ -95,57 +216,131 @@ export function createWoodTextures({
   c.fillStyle = grad;
   c.fillRect(0, 0, size, size);
 
-  r.fillStyle = '#2e2e2e'; // ~0.18 roughness: heavily lacquered
-  r.fillRect(0, 0, size, size);
-
-  // long wavy grain lines
-  const lines = 340;
-  for (let i = 0; i < lines; i++) {
-    const y0 = Math.random() * size;
-    const amp = rand(3, 26);
-    const freq = rand(0.6, 2.4);
-    const phase = Math.random() * Math.PI * 2;
-    const isDark = Math.random() > 0.42;
-    const alpha = isDark ? rand(0.05, 0.2) : rand(0.03, 0.12);
-    const width = rand(0.6, 3.4);
-    c.strokeStyle = isDark ? rgba(dark, alpha) : rgba(light, alpha * 0.9);
-    c.lineWidth = width;
-    c.beginPath();
-    for (let x = 0; x <= size; x += 8) {
-      const t = x / size;
-      const y = y0 + Math.sin(t * Math.PI * 2 * freq + phase) * amp + Math.sin(t * 13.3 + phase) * 2.4;
-      if (x === 0) c.moveTo(x, y);
-      else c.lineTo(x, y);
-    }
-    c.stroke();
-
-    r.strokeStyle = isDark ? 'rgba(70,70,70,0.34)' : 'rgba(20,20,20,0.22)';
-    r.lineWidth = width * 1.2;
-    r.beginPath();
-    for (let x = 0; x <= size; x += 8) {
-      const t = x / size;
-      const y = y0 + Math.sin(t * Math.PI * 2 * freq + phase) * amp + Math.sin(t * 13.3 + phase) * 2.4;
-      if (x === 0) r.moveTo(x, y);
-      else r.lineTo(x, y);
-    }
-    r.stroke();
-  }
-
-  // figure: a few concentric "cathedral" arcs
-  for (let k = 0; k < 4; k++) {
+  // large, very soft tonal drifts: keeps the board from reading as one tint
+  for (let i = 0; i < 8; i++) {
     const cx = Math.random() * size;
     const cy = Math.random() * size;
-    const rings = 6 + Math.floor(Math.random() * 6);
+    const rad = rand(size * 0.16, size * 0.5);
+    const warm = Math.random() > 0.45;
+    const tone = warm ? '#8a4a22' : '#241008';
+    const patch = c.createRadialGradient(cx, cy, 0, cx, cy, rad);
+    patch.addColorStop(0, rgba(tone, rand(0.05, 0.13)));
+    patch.addColorStop(1, rgba(tone, 0));
+    c.fillStyle = patch;
+    c.fillRect(0, 0, size, size);
+  }
+
+  // height + roughness bases
+  h.fillStyle = '#808080';
+  h.fillRect(0, 0, size, size);
+  r.fillStyle = '#a8a8a8'; // ~0.66 roughness: oiled, matte, light-absorbing
+  r.fillRect(0, 0, size, size);
+
+  // gentle surface undulation — a planed board is never dead flat. This is
+  // what makes the normal map catch the pendant lamp instead of reading as
+  // painted-on stripes.
+  for (let i = 0; i < 28; i++) {
+    const y = Math.random() * size;
+    const bandH = rand(size * 0.01, size * 0.06);
+    const up = Math.random() > 0.5;
+    const band = h.createLinearGradient(0, y - bandH, 0, y + bandH);
+    band.addColorStop(0, rgba(up ? '#ffffff' : '#000000', 0));
+    band.addColorStop(0.5, rgba(up ? '#ffffff' : '#000000', rand(0.02, 0.07)));
+    band.addColorStop(1, rgba(up ? '#ffffff' : '#000000', 0));
+    h.fillStyle = band;
+    h.fillRect(0, y - bandH, size, bandH * 2);
+  }
+
+  // ---- long grain: fibres as grooves, a few ridges sitting proud ----
+  const lines = 360;
+  for (let i = 0; i < lines; i++) {
+    const y0 = Math.random() * size;
+    const amp = rand(2, 26);
+    // whole cycles per tile -> the grain matches itself on the x seam
+    const freq = 1 + Math.floor(Math.random() * 3);
+    const phase = Math.random() * Math.PI * 2;
+    const jitter = rand(0.5, 3.2);
+    const isDark = Math.random() > 0.38;
+    const alpha = isDark ? rand(0.06, 0.24) : rand(0.03, 0.13);
+    const width = rand(0.6, 3.2);
+    const pts = grainPoints(size, y0, amp, freq, phase, jitter);
+    const offsets = edgeOffsets(size, y0, amp);
+
+    c.strokeStyle = isDark ? rgba(dark, alpha) : rgba(light, alpha * 0.9);
+    c.lineWidth = width;
+    c.lineCap = 'round';
+    for (const dy of offsets) strokePolyline(c, pts, dy);
+
+    h.strokeStyle = isDark ? rgba('#000000', alpha * 2.2) : rgba('#ffffff', alpha * 1.3);
+    h.lineWidth = width * 1.15;
+    h.lineCap = 'round';
+    for (const dy of offsets) strokePolyline(h, pts, dy);
+
+    // grain grooves read a touch rougher than the planed surface (~0.75),
+    // the proud ridges slightly smoother, with per-line variation
+    r.strokeStyle = isDark
+      ? `rgba(191,191,191,${rand(0.28, 0.46).toFixed(3)})`
+      : `rgba(150,150,150,${rand(0.16, 0.30).toFixed(3)})`;
+    r.lineWidth = width * 1.2;
+    for (const dy of offsets) strokePolyline(r, pts, dy);
+  }
+
+  // ---- fine interlocked lines: short cross-grain fibres ----
+  for (let i = 0; i < 1500; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const len = rand(4, 28);
+    const ang = rand(-0.32, 0.32);
+    const dx = Math.cos(ang) * len;
+    const dy = Math.sin(ang) * len * 0.35;
+    const bright = Math.random() > 0.5;
+    const a = rand(0.02, 0.09);
+    c.strokeStyle = rgba(bright ? light : dark, a);
+    c.lineWidth = rand(0.5, 1.2);
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(x + dx, y + dy);
+    c.stroke();
+
+    h.strokeStyle = rgba(bright ? '#ffffff' : '#000000', a * 1.7);
+    h.lineWidth = 1;
+    h.beginPath();
+    h.moveTo(x, y);
+    h.lineTo(x + dx, y + dy);
+    h.stroke();
+  }
+
+  // ---- cathedral figure: nested arcs opening along the grain ----
+  for (let k = 0; k < 7; k++) {
+    const cx = Math.random() * size;
+    const cy = rand(size * 0.08, size * 0.92);
+    const rings = 7 + Math.floor(Math.random() * 8);
+    const tilt = rand(-0.25, 0.25);
+    const spreadX = rand(16, 32);
+    const spreadY = rand(8, 17);
     for (let i = 0; i < rings; i++) {
-      c.strokeStyle = rgba(i % 2 ? dark : light, rand(0.05, 0.12));
-      c.lineWidth = rand(2, 6);
+      const rx = 22 + i * spreadX;
+      const ry = 8 + i * spreadY;
+      const alpha = rand(0.04, 0.13);
+      const isDarkArc = i % 2 === 0;
+      const a0 = Math.PI * 0.06;
+      const a1 = Math.PI * 0.94;
+
+      c.strokeStyle = rgba(isDarkArc ? dark : light, alpha);
+      c.lineWidth = rand(1.4, 4.6);
       c.beginPath();
-      c.ellipse(cx, cy, 26 + i * rand(12, 22), 10 + i * rand(5, 12), rand(-0.4, 0.4), 0, Math.PI * 2);
+      c.ellipse(cx, cy, rx, ry, tilt, a0, a1);
       c.stroke();
+
+      h.strokeStyle = rgba(isDarkArc ? '#000000' : '#ffffff', alpha * 2.2);
+      h.lineWidth = rand(1.6, 5);
+      h.beginPath();
+      h.ellipse(cx, cy, rx, ry, tilt, a0, a1);
+      h.stroke();
     }
   }
 
-  // knots
+  // ---- knots: a dark pit with rings around it, pressed into the height ----
   for (let k = 0; k < 5; k++) {
     const cx = Math.random() * size;
     const cy = Math.random() * size;
@@ -158,14 +353,67 @@ export function createWoodTextures({
     c.beginPath();
     c.arc(cx, cy, rad, 0, Math.PI * 2);
     c.fill();
+
+    const hg = h.createRadialGradient(cx, cy, 0, cx, cy, rad);
+    hg.addColorStop(0, rgba('#000000', 0.55));
+    hg.addColorStop(0.6, rgba('#000000', 0.2));
+    hg.addColorStop(1, rgba('#000000', 0));
+    h.fillStyle = hg;
+    h.beginPath();
+    h.arc(cx, cy, rad, 0, Math.PI * 2);
+    h.fill();
+
+    for (let ring = 1; ring <= 3; ring++) {
+      c.strokeStyle = rgba(dark, 0.16);
+      c.lineWidth = rand(1, 2.4);
+      c.beginPath();
+      c.ellipse(cx, cy, rad * (1 + ring * 0.35), rad * (0.8 + ring * 0.28), rand(-0.3, 0.3), 0, Math.PI * 2);
+      c.stroke();
+    }
   }
 
-  addNoise(c, size, 16);
-  addNoise(r, size, 26);
+  // ---- faint ray flecks: thin bright dashes of quartersawn figure ----
+  for (let i = 0; i < 1100; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const len = rand(3, 13);
+    const a = rand(0.015, 0.07);
+    c.strokeStyle = rgba('#c8863f', a);
+    c.lineWidth = rand(0.5, 1.1);
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(x + len, y + rand(-1, 1));
+    c.stroke();
+
+    h.strokeStyle = rgba('#ffffff', a * 1.4);
+    h.lineWidth = 0.8;
+    h.beginPath();
+    h.moveTo(x, y);
+    h.lineTo(x + len, y + rand(-1, 1));
+    h.stroke();
+  }
+
+  addNoise(c, size, 14);
+  addNoise(r, size, 22);
+  addNoise(h, size, 12);
+
+  // The normal map only needs the broad relief of the grain, not the finest
+  // fibres: build it at a quarter of the colour resolution (256 for a 1024
+  // sheet) and low-pass the height field before the Sobel pass. Crisp
+  // high-frequency normals plus a glossy clearcoat produced per-pixel specular
+  // fireflies (the little blue/yellow dots flickering along the rails).
+  const normalSize = Math.max(128, size >> 2);
+  const heightSmall = makeCanvas(normalSize);
+  const hs = heightSmall.getContext('2d');
+  hs.imageSmoothingEnabled = true;
+  hs.drawImage(heightCanvas, 0, 0, normalSize, normalSize);
+  blurHeightCanvas(hs, normalSize, normalSize, 2);
+  const normalCanvas = heightToNormalCanvas(hs, normalSize, normalSize, normalStrength);
 
   return {
     map: toTexture(colorCanvas, { repeat }),
     roughnessMap: toTexture(roughCanvas, { srgb: false, repeat }),
+    normalMap: toTexture(normalCanvas, { srgb: false, repeat, anisotropy: 8 }),
   };
 }
 

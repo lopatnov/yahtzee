@@ -247,8 +247,14 @@ export class DiceTable {
     this.composer.setSize(width, height);
     this.renderPass = new RenderPass(this.scene, this.camera);
     this.composer.addPass(this.renderPass);
-    this.bloom = new UnrealBloomPass(size, 0.18, 0.5, 1.05);
-    this._bloomBase = 0.18;
+    // Bloom is kept for the table only. The pub behind it is full of small,
+    // glossy details (brass rails, bottle glass, lamp shades) and at the old
+    // 1.05 threshold every one of them crossed into the glow: the background
+    // twinkled. A high threshold means only genuinely hot pixels bloom, so the
+    // room stays steady, while the celebrate() pulse below still lifts the
+    // strength for a beat and the dice pips keep their own emissive trim.
+    this.bloom = new UnrealBloomPass(size, 0.13, 0.45, 1.45);
+    this._bloomBase = 0.13;
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
   }
@@ -380,20 +386,30 @@ export class DiceTable {
     const wood = createWoodTextures();
     const felt = createFeltTextures();
 
+    // Oiled matte timber: no clearcoat at all. Real wood is not lacquered
+    // plastic — it scatters light instead of mirroring it, so the rails are a
+    // plain dielectric MeshStandardMaterial with a broad, high roughness, almost
+    // no metalness and a weak environment contribution. That also kills the
+    // specular fireflies (blue/yellow dots) that a clearcoat over micro-normals
+    // used to drag across the board.
     const woodMat = new THREE.MeshStandardMaterial({
       map: wood.map,
       roughnessMap: wood.roughnessMap,
-      roughness: 0.3,
-      metalness: 0.06,
-      envMapIntensity: 0.7,
+      normalMap: wood.normalMap,
+      normalScale: new THREE.Vector2(0.25, 0.25),
+      roughness: 0.58,
+      metalness: 0.0,
+      envMapIntensity: 0.3,
     });
     const woodTrimMat = new THREE.MeshStandardMaterial({
       map: wood.map,
       roughnessMap: wood.roughnessMap,
+      normalMap: wood.normalMap,
+      normalScale: new THREE.Vector2(0.25, 0.25),
       color: 0x8a6a52,
-      roughness: 0.24,
-      metalness: 0.1,
-      envMapIntensity: 0.9,
+      roughness: 0.5,
+      metalness: 0.0,
+      envMapIntensity: 0.3,
     });
     const feltMat = new THREE.MeshStandardMaterial({
       map: felt.map,
@@ -427,8 +443,46 @@ export class DiceTable {
       { size: [RIM, RIM_H, FELT_D], pos: [FELT_W / 2 + RIM / 2, RIM_H / 2, 0] },
       { size: [RIM, RIM_H, FELT_D], pos: [-FELT_W / 2 - RIM / 2, RIM_H / 2, 0] },
     ];
-    for (const r of rims) {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(r.size[0], r.size[1], r.size[2]), woodMat);
+    // Every rail is a separate board: its own grain rotation / offset / repeat,
+    // so the four rims never look stamped out of one strip. The long rims run
+    // the grain along X, the side rims along Z (texture rotated a quarter turn).
+    const rimGrain = [
+      { repeat: [7.2, 1.05], rotation: 0, offset: [0.03, 0.12] },
+      { repeat: [7.2, 1.05], rotation: 0, offset: [0.55, 0.63] },
+      { repeat: [5.4, 0.95], rotation: Math.PI / 2, offset: [0.28, 0.05] },
+      { repeat: [5.4, 0.95], rotation: Math.PI / 2, offset: [0.79, 0.47] },
+    ];
+    for (let i = 0; i < rims.length; i++) {
+      const r = rims[i];
+      const grain = rimGrain[i % rimGrain.length];
+      const rimMat = woodMat.clone();
+      const tune = (source) => {
+        const tex = source.clone();
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.center.set(0.5, 0.5);
+        tex.rotation = grain.rotation;
+        tex.repeat.set(grain.repeat[0], grain.repeat[1]);
+        tex.offset.set(grain.offset[0], grain.offset[1]);
+        tex.anisotropy = source.anisotropy;
+        tex.needsUpdate = true;
+        return tex;
+      };
+      rimMat.map = tune(wood.map);
+      rimMat.roughnessMap = tune(wood.roughnessMap);
+      rimMat.normalMap = tune(wood.normalMap);
+      // Restate the matte parameters on every cloned rail material so no copy
+      // can drift back to the glossy look that caused the rim sparkle.
+      rimMat.roughness = woodMat.roughness;
+      rimMat.metalness = woodMat.metalness;
+      rimMat.envMapIntensity = woodMat.envMapIntensity;
+      rimMat.normalScale.set(0.25, 0.25);
+      rimMat.needsUpdate = true;
+
+      // Rounded, planed edge (same box size, so the physics rails, the cup rest
+      // and the frame geometry stay exactly where they were).
+      const geo = new RoundedBoxGeometry(r.size[0], r.size[1], r.size[2], 2, 0.055);
+      const mesh = new THREE.Mesh(geo, rimMat);
       mesh.position.set(r.pos[0], r.pos[1], r.pos[2]);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -439,10 +493,10 @@ export class DiceTable {
     const brass = new THREE.MeshStandardMaterial({
       color: 0xc9a227,
       metalness: 1,
-      roughness: 0.34,
+      roughness: 0.42,
       emissive: 0x3a2606,
-      emissiveIntensity: 0.6,
-      envMapIntensity: 1.1,
+      emissiveIntensity: 0.5,
+      envMapIntensity: 0.8,
     });
     const lineGeo = new THREE.BoxGeometry(FELT_W + 0.08, 0.03, 0.05);
     for (const z of [FELT_D / 2 + 0.04, -FELT_D / 2 - 0.04]) {
@@ -478,10 +532,10 @@ export class DiceTable {
     const ringMat = new THREE.MeshStandardMaterial({
       color: 0xd9b45a,
       metalness: 1,
-      roughness: 0.26,
+      roughness: 0.42,
       emissive: 0xffa53c,
       emissiveIntensity: 0.35,
-      envMapIntensity: 1.2,
+      envMapIntensity: 0.8,
     });
     this._trayRingMat = ringMat;
     this._ringBase = 0.35;
@@ -1926,14 +1980,23 @@ export class DiceTable {
     this.composer.render();
   };
 
+  /**
+   * The camera holds perfectly still while the player thinks.
+   *
+   * It used to "breathe": a slow sine on the FOV plus a drifting orbit target.
+   * The movement was tiny, but the background is full of small glossy details
+   * (brass rails, bottle glass, lamp shades, framed pictures), and a few
+   * tenths of a degree of pan is enough to slide every one of their speculars
+   * across pixels — which is precisely what reads as flickering sparkles. A
+   * still camera removes that whole class of shimmer at once, so the idle
+   * motion is gone; rolling, the shaker and the user's own orbit are untouched.
+   */
   _updateCameraIdle() {
-    const t = this._elapsed;
-    const breath = Math.sin(t * 0.52) * 0.6 + Math.sin(t * 0.21 + 1.7) * 0.4;
-    this.camera.fov = this._baseFov + breath * 0.3;
-    this.camera.updateProjectionMatrix();
-    this.controls.target.x = this._camTarget.x + Math.sin(t * 0.31) * 0.05;
-    this.controls.target.z = this._camTarget.z + Math.cos(t * 0.27) * 0.04;
-    this.controls.target.y = this._camTarget.y + Math.sin(t * 0.44) * 0.02;
+    if (this.camera.fov !== this._baseFov) {
+      this.camera.fov = this._baseFov;
+      this.camera.updateProjectionMatrix();
+    }
+    if (this.controls) this.controls.target.copy(this._camTarget);
   }
 
   _updateDust(dt) {
@@ -2080,7 +2143,8 @@ export class DiceTable {
       this._celebrateT = Math.max(0, this._celebrateT - dt);
       const k = this._celebrateT / 1.2;
       const pulse = Math.max(0, Math.sin((1 - k) * Math.PI * 3)) * k;
-      this.bloom.strength = this._bloomBase + pulse * 0.4;
+      // the pulse is a short lift, not a flash: the background must not join in
+      this.bloom.strength = this._bloomBase + pulse * 0.25;
       this.spot.intensity = this._spotBase * (1 + pulse * 0.35);
       this.trayLight.intensity = this._trayBase * (1 + pulse * 0.4);
       if (this._trayRingMat) this._trayRingMat.emissiveIntensity = this._ringBase + pulse * 0.5;

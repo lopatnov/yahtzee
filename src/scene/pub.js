@@ -16,6 +16,8 @@
  */
 
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { buildPubFurniture } from './pub-furniture.js';
 
 /* ------------------------------------------------------------------ */
 /* canvas helpers                                                     */
@@ -43,6 +45,28 @@ function toTexture(canvas, { srgb = true, repeat = [1, 1], anisotropy = 4 } = {}
   tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   tex.needsUpdate = true;
   return tex;
+}
+
+/** Grayscale copy of a canvas, used as a cheap bump map. */
+function luminanceCanvas(src) {
+  const w = src.width;
+  const h = src.height;
+  const dst = makeCanvas(w, h);
+  const sc = src.getContext('2d');
+  const dc = dst.getContext('2d');
+  const srcData = sc.getImageData(0, 0, w, h);
+  const out = dc.createImageData(w, h);
+  const d = srcData.data;
+  const o = out.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    o[i] = l;
+    o[i + 1] = l;
+    o[i + 2] = l;
+    o[i + 3] = 255;
+  }
+  dc.putImageData(out, 0, 0);
+  return dst;
 }
 
 const rand = (min, max) => min + Math.random() * (max - min);
@@ -126,34 +150,105 @@ function createWallpaperTexture(size = 512) {
   return toTexture(canvas, { repeat: [3, 2], anisotropy: 4 });
 }
 
-/** Oiled mahogany panelling for the wainscot and the bar. */
-function createPanelTexture(size = 512) {
+/**
+ * Oiled mahogany, grain running vertically — the base for the bar carcass,
+ * the raised panels, the back board and the wainscot.
+ */
+function createMahoganyCanvas(size = 512) {
   const canvas = makeCanvas(size);
   const c = ctx2d(canvas);
-  c.fillStyle = '#5a2e1e';
+  const g = c.createLinearGradient(0, 0, size, 0);
+  g.addColorStop(0, '#4d2718');
+  g.addColorStop(0.32, '#6a3a24');
+  g.addColorStop(0.62, '#542b1b');
+  g.addColorStop(1, '#432116');
+  c.fillStyle = g;
   c.fillRect(0, 0, size, size);
-  for (let i = 0; i < 220; i += 1) {
-    c.strokeStyle = `rgba(${rand(60, 120) | 0},${rand(30, 60) | 0},${rand(10, 30) | 0},${rand(0.05, 0.18)})`;
-    c.lineWidth = rand(0.6, 2.6);
+
+  // long vertical grain
+  for (let i = 0; i < 300; i += 1) {
+    const x = rand(0, size);
+    const dark = Math.random() < 0.66;
+    c.strokeStyle = dark
+      ? `rgba(28,12,7,${rand(0.05, 0.24)})`
+      : `rgba(198,134,78,${rand(0.03, 0.12)})`;
+    c.lineWidth = rand(0.6, 3.0);
     c.beginPath();
-    const y = rand(0, size);
-    c.moveTo(0, y);
-    for (let x = 0; x <= size; x += 32) c.lineTo(x, y + Math.sin(x * 0.01) * rand(1, 3));
+    c.moveTo(x, 0);
+    for (let y = 0; y <= size; y += 16) {
+      c.lineTo(x + Math.sin(y * 0.013 + x * 0.03) * rand(1.0, 4.0), y);
+    }
     c.stroke();
   }
-  // two raised panels
-  for (const [px, pw] of [
-    [size * 0.06, size * 0.38],
-    [size * 0.56, size * 0.38],
-  ]) {
-    c.strokeStyle = 'rgba(0,0,0,0.45)';
-    c.lineWidth = 5;
-    c.strokeRect(px, size * 0.14, pw, size * 0.72);
-    c.strokeStyle = 'rgba(214,164,104,0.12)';
-    c.lineWidth = 2;
-    c.strokeRect(px + 7, size * 0.14 + 7, pw - 14, size * 0.72 - 14);
+
+  // a few flat-sawn "cathedrals"
+  for (let k = 0; k < 4; k += 1) {
+    const cx = rand(0, size);
+    const cy = rand(0, size);
+    for (let r = 8; r < 74; r += 7) {
+      c.strokeStyle = `rgba(22,9,5,${rand(0.025, 0.08)})`;
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.ellipse(cx, cy, r * 0.52, r, 0, 0, Math.PI * 2);
+      c.stroke();
+    }
   }
-  return toTexture(canvas, { repeat: [2, 1], anisotropy: 8 });
+
+  // age
+  for (let i = 0; i < 1400; i += 1) {
+    c.fillStyle = `rgba(0,0,0,${rand(0.01, 0.04)})`;
+    c.fillRect(rand(0, size), rand(0, size), 1, 1);
+  }
+  return canvas;
+}
+
+/** Polished mahogany for the counter tops, grain running horizontally. */
+function createBarTopCanvas(w = 1024, h = 256) {
+  const canvas = makeCanvas(w, h);
+  const c = ctx2d(canvas);
+  const g = c.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, '#2f1a11');
+  g.addColorStop(0.22, '#5a3220');
+  g.addColorStop(0.55, '#4a2819');
+  g.addColorStop(1, '#2a1610');
+  c.fillStyle = g;
+  c.fillRect(0, 0, w, h);
+
+  for (let i = 0; i < 240; i += 1) {
+    const y = rand(0, h);
+    const dark = Math.random() < 0.6;
+    c.strokeStyle = dark
+      ? `rgba(20,8,4,${rand(0.05, 0.2)})`
+      : `rgba(214,152,92,${rand(0.03, 0.1)})`;
+    c.lineWidth = rand(0.6, 2.6);
+    c.beginPath();
+    c.moveTo(0, y);
+    for (let x = 0; x <= w; x += 28) {
+      c.lineTo(x, y + Math.sin(x * 0.006 + y * 0.05) * rand(0.8, 3.0));
+    }
+    c.stroke();
+  }
+
+  // old glass rings: the counter has been used for a century
+  for (let i = 0; i < 14; i += 1) {
+    const cx = rand(0, w);
+    const cy = rand(0, h);
+    const r = rand(14, 30);
+    c.strokeStyle = `rgba(12,6,3,${rand(0.05, 0.12)})`;
+    c.lineWidth = rand(1.2, 2.6);
+    c.beginPath();
+    c.ellipse(cx, cy, r, r * 0.42, rand(-0.4, 0.4), 0, Math.PI * 2);
+    c.stroke();
+  }
+
+  // soft sheen band down the middle of the slab
+  const sheen = c.createLinearGradient(0, h * 0.2, 0, h * 0.8);
+  sheen.addColorStop(0, 'rgba(255,214,160,0)');
+  sheen.addColorStop(0.5, 'rgba(255,214,160,0.09)');
+  sheen.addColorStop(1, 'rgba(255,214,160,0)');
+  c.fillStyle = sheen;
+  c.fillRect(0, 0, w, h);
+  return canvas;
 }
 
 /** Night street seen through the window: cold blue, moon, rooftops. */
@@ -287,7 +382,6 @@ export function buildPub({ scene, floorY = -1.8, room = {} } = {}) {
 
   const halfW = width / 2;
   const backZ = -depth / 2;
-  const wallTop = floorY + height;
 
   const group = new THREE.Group();
   group.name = 'pub';
@@ -304,8 +398,24 @@ export function buildPub({ scene, floorY = -1.8, room = {} } = {}) {
 
   const floorTex = createFloorTexture();
   const wallTex = createWallpaperTexture();
-  const panelTex = createPanelTexture();
   const nightTex = createNightTexture();
+
+  // mahogany: one painted canvas, used at three scales (panel, board, carcass)
+  const mahoganyCanvas = createMahoganyCanvas();
+  const mahoganyBumpCanvas = luminanceCanvas(mahoganyCanvas);
+  const panelTex = toTexture(mahoganyCanvas, { repeat: [1, 1], anisotropy: 8 });
+  const panelBump = toTexture(mahoganyBumpCanvas, { srgb: false, repeat: [1, 1], anisotropy: 8 });
+  const boardTex = toTexture(mahoganyCanvas, { repeat: [4, 1.3], anisotropy: 8 });
+  const boardBump = toTexture(mahoganyBumpCanvas, { srgb: false, repeat: [4, 1.3], anisotropy: 8 });
+
+  // waxed counter slabs
+  const barWoodCanvas = createBarTopCanvas();
+  const barWoodBumpCanvas = luminanceCanvas(barWoodCanvas);
+  const barTopTex = toTexture(barWoodCanvas, { repeat: [1, 1], anisotropy: 8 });
+  const barTopBump = toTexture(barWoodBumpCanvas, { srgb: false, repeat: [1, 1], anisotropy: 8 });
+
+  const paintingTexA = createPaintingTexture(1);
+  const paintingTexB = createPaintingTexture(3);
 
   const materials = {
     floor: new THREE.MeshStandardMaterial({
@@ -322,74 +432,169 @@ export function buildPub({ scene, floorY = -1.8, room = {} } = {}) {
       metalness: 0,
       envMapIntensity: 0.18,
     }),
+    // framed still-lifes on the back wall (the canvases are painted above)
+    paintingA: new THREE.MeshStandardMaterial({
+      map: paintingTexA,
+      roughness: 0.86,
+      metalness: 0,
+      envMapIntensity: 0.12,
+    }),
+    paintingB: new THREE.MeshStandardMaterial({
+      map: paintingTexB,
+      roughness: 0.86,
+      metalness: 0,
+      envMapIntensity: 0.12,
+    }),
+    // wainscot / carcass: oiled mahogany with a fine bump
+    // Roughness stays high and envMapIntensity low on purpose: a tight
+    // specular lobe on this much small geometry turns into per-pixel
+    // sparkle as soon as the camera or a light moves at all.
     panel: new THREE.MeshStandardMaterial({
       map: panelTex,
-      color: 0xdcbfa4,
-      roughness: 0.42,
-      metalness: 0.08,
+      bumpMap: panelBump,
+      bumpScale: 0.02,
+      color: 0xcaa387,
+      roughness: 0.56,
+      metalness: 0.05,
+      envMapIntensity: 0.3,
+    }),
+    // the raised fields of the bar front catch a little more light
+    panelRaised: new THREE.MeshStandardMaterial({
+      map: panelTex,
+      bumpMap: panelBump,
+      bumpScale: 0.02,
+      color: 0xe3c0a3,
+      roughness: 0.5,
+      metalness: 0.06,
       envMapIntensity: 0.4,
+    }),
+    // the big back board, tiled so the grain stays believable
+    board: new THREE.MeshStandardMaterial({
+      map: boardTex,
+      bumpMap: boardBump,
+      bumpScale: 0.018,
+      color: 0xb48c72,
+      roughness: 0.62,
+      metalness: 0.04,
+      envMapIntensity: 0.26,
     }),
     darkWood: new THREE.MeshStandardMaterial({
       map: panelTex,
-      color: 0xa8886a,
-      roughness: 0.5,
-      metalness: 0.06,
-      envMapIntensity: 0.35,
+      color: 0x8a6a50,
+      roughness: 0.66,
+      metalness: 0.04,
+      envMapIntensity: 0.24,
     }),
+    // waxed counter top: slightly polished, still worn
+    barTop: new THREE.MeshPhysicalMaterial({
+      map: barTopTex,
+      bumpMap: barTopBump,
+      bumpScale: 0.012,
+      color: 0xd8b596,
+      roughness: 0.38,
+      metalness: 0.04,
+      clearcoat: 0.4,
+      clearcoatRoughness: 0.58,
+      envMapIntensity: 0.45,
+    }),
+    // Brass is a working metal in a dim pub, not a mirror: a broad, soft
+    // highlight instead of a hot pinpoint, and no self-emission at all. The
+    // old emissive + 0.32 roughness made the rails and taps glitter.
     brass: new THREE.MeshStandardMaterial({
       color: 0xb08a3c,
-      metalness: 0.95,
-      roughness: 0.32,
-      emissive: 0x2a1a06,
-      emissiveIntensity: 0.5,
-      envMapIntensity: 0.9,
+      metalness: 0.9,
+      roughness: 0.55,
+      envMapIntensity: 0.45,
     }),
     leather: new THREE.MeshStandardMaterial({
       color: 0x35211b,
-      roughness: 0.72,
-      metalness: 0.04,
-      envMapIntensity: 0.3,
+      roughness: 0.78,
+      metalness: 0.03,
+      envMapIntensity: 0.22,
     }),
+    // The lamp shades glow, they do not burn: kept well under the bloom
+    // threshold so the lamps read as warm light sources, never as flares.
     shade: new THREE.MeshStandardMaterial({
       color: 0xffcf94,
-      emissive: 0xffb060,
-      emissiveIntensity: 1.35,
-      roughness: 0.6,
+      emissive: 0xff9a48,
+      emissiveIntensity: 0.5,
+      roughness: 0.74,
       metalness: 0,
+      side: THREE.DoubleSide,
       toneMapped: true,
+      envMapIntensity: 0.12,
     }),
+    // the little bar lamp: a green-amber glass shade, emissive only
+    greenShade: new THREE.MeshStandardMaterial({
+      color: 0x4c6236,
+      emissive: 0xcfc06a,
+      emissiveIntensity: 0.38,
+      roughness: 0.66,
+      metalness: 0.03,
+      side: THREE.DoubleSide,
+      toneMapped: true,
+      envMapIntensity: 0.12,
+    }),
+    // glass: roughened and less environment-driven so single pixels never
+    // catch a sharp reflection that reads as a twinkle
     glass: new THREE.MeshStandardMaterial({
-      color: 0x9fd0e0,
-      roughness: 0.12,
-      metalness: 0.1,
+      color: 0xcfe3ea,
+      roughness: 0.36,
+      metalness: 0.04,
       transparent: true,
-      opacity: 0.32,
-      envMapIntensity: 1,
+      opacity: 0.26,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      envMapIntensity: 0.4,
     }),
+    amberGlass: new THREE.MeshStandardMaterial({
+      color: 0xb4762c,
+      roughness: 0.42,
+      metalness: 0.04,
+      transparent: true,
+      opacity: 0.62,
+      envMapIntensity: 0.38,
+    }),
+    ceramic: new THREE.MeshStandardMaterial({
+      color: 0xd9cdb4,
+      roughness: 0.52,
+      metalness: 0.02,
+      envMapIntensity: 0.4,
+    }),
+    beer: new THREE.MeshStandardMaterial({
+      color: 0xd08a2a,
+      roughness: 0.44,
+      metalness: 0.04,
+      emissive: 0x3a1c04,
+      emissiveIntensity: 0.2,
+      transparent: true,
+      opacity: 0.85,
+    }),
+    // the night street: a constant, modest glow (no breathing any more)
     night: new THREE.MeshStandardMaterial({
       map: nightTex,
       emissive: 0xffffff,
       emissiveMap: nightTex,
-      emissiveIntensity: 0.55,
+      emissiveIntensity: 0.42,
       roughness: 1,
       metalness: 0,
       toneMapped: false,
     }),
     mirror: new THREE.MeshStandardMaterial({
-      color: 0x2a2118,
+      color: 0x362b20,
       metalness: 0.9,
-      roughness: 0.22,
-      envMapIntensity: 1.1,
+      roughness: 0.42,
+      envMapIntensity: 0.55,
     }),
     bottleGlass: new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.28,
-      metalness: 0.1,
+      roughness: 0.46,
+      metalness: 0.06,
       transparent: true,
-      opacity: 0.9,
-      envMapIntensity: 0.7,
-      emissive: 0x140a04,
-      emissiveIntensity: 0.6,
+      opacity: 0.92,
+      envMapIntensity: 0.4,
+      emissive: 0x0d0803,
+      emissiveIntensity: 0.2,
     }),
   };
 
@@ -397,6 +602,31 @@ export function buildPub({ scene, floorY = -1.8, room = {} } = {}) {
     group.add(mesh);
     return mesh;
   };
+
+  /** Build an InstancedMesh from a list of {p:[x,y,z], r?:[x,y,z], s?:[x,y,z]}. */
+  const instanced = (geometry, material, transforms) => {
+    const im = new THREE.InstancedMesh(geometry, material, transforms.length);
+    im.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+    const d = new THREE.Object3D();
+    for (let i = 0; i < transforms.length; i += 1) {
+      const t = transforms[i];
+      d.position.set(t.p[0], t.p[1], t.p[2]);
+      d.rotation.set(t.r?.[0] ?? 0, t.r?.[1] ?? 0, t.r?.[2] ?? 0);
+      d.scale.set(t.s?.[0] ?? 1, t.s?.[1] ?? 1, t.s?.[2] ?? 1);
+      d.updateMatrix();
+      im.setMatrixAt(i, d.matrix);
+    }
+    im.instanceMatrix.needsUpdate = true;
+    add(im);
+    return im;
+  };
+
+  const matrixAt = (x, y, z, yaw = 0, s = 1) =>
+    new THREE.Matrix4().compose(
+      new THREE.Vector3(x, y, z),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)),
+      new THREE.Vector3(s, s, s),
+    );
 
   /* --- room shell --------------------------------------------------- */
 
@@ -423,6 +653,10 @@ export function buildPub({ scene, floorY = -1.8, room = {} } = {}) {
   const rail = add(new THREE.Mesh(new THREE.BoxGeometry(width, 0.09, 0.2), materials.darkWood));
   rail.position.set(0, floorY + 1.5, backZ + 0.14);
 
+  // skirting board along the back wall
+  const skirt = add(new THREE.Mesh(new THREE.BoxGeometry(width, 0.2, 0.06), materials.darkWood));
+  skirt.position.set(0, floorY + 0.1, backZ + 0.05);
+
   // side walls (inner faces)
   for (const side of [-1, 1]) {
     const wall = add(
@@ -436,56 +670,168 @@ export function buildPub({ scene, floorY = -1.8, room = {} } = {}) {
       new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.5, depth), materials.panel),
     );
     panel.position.set(side * (halfW - 0.1), floorY + 0.75, 0);
+
+    const sideRail = add(
+      new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.09, depth), materials.darkWood),
+    );
+    sideRail.position.set(side * (halfW - 0.14), floorY + 1.5, 0);
+
+    const sideSkirt = add(
+      new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, depth), materials.darkWood),
+    );
+    sideSkirt.position.set(side * (halfW - 0.05), floorY + 0.12, 0);
   }
 
-  /* --- bar counter with shelves ------------------------------------- */
+  /* --- bar counter -------------------------------------------------- */
 
   const barZ = backZ + 1.7;
-  const barCounter = add(
-    new THREE.Mesh(new THREE.BoxGeometry(12, 0.9, 1.5), materials.darkWood),
-  );
-  barCounter.position.set(0, floorY + 0.45, barZ);
-  barCounter.castShadow = false;
+  const barLen = 12;
+  const barHalf = barLen / 2;
+  const counterTopY = floorY + 1.0;
 
+  // carcass
+  const counter = add(
+    new THREE.Mesh(new RoundedBoxGeometry(barLen, 0.92, 1.5, 2, 0.03), materials.panel),
+  );
+  counter.position.set(0, floorY + 0.46, barZ);
+
+  // dark toe kick so the carcass does not look like it floats
+  const toeKick = add(
+    new THREE.Mesh(new THREE.BoxGeometry(barLen - 0.04, 0.12, 0.08), materials.leather),
+  );
+  toeKick.position.set(0, floorY + 0.06, barZ + 0.76);
+
+  // raised panels on the front, with recessed stiles between them
+  const panelCount = 6;
+  const fieldSpan = barLen - 0.5;
+  const pitch = fieldSpan / panelCount;
+  const fieldW = pitch - 0.26;
+  const fields = [];
+  const stiles = [];
+  for (let i = 0; i < panelCount; i += 1) {
+    fields.push({ p: [-barHalf + 0.25 + pitch * (i + 0.5), floorY + 0.47, barZ + 0.775] });
+  }
+  for (let i = 0; i <= panelCount; i += 1) {
+    stiles.push({
+      p: [-barHalf + 0.25 + pitch * i, floorY + 0.47, barZ + 0.755],
+      s: [0.1, 0.86, 0.06],
+    });
+  }
+  stiles.push({ p: [0, floorY + 0.09, barZ + 0.755], s: [fieldSpan, 0.16, 0.06] });
+  stiles.push({ p: [0, floorY + 0.85, barZ + 0.755], s: [fieldSpan, 0.14, 0.06] });
+
+  instanced(new RoundedBoxGeometry(fieldW, 0.58, 0.05, 2, 0.018), materials.panelRaised, fields);
+  instanced(new THREE.BoxGeometry(1, 1, 1), materials.darkWood, stiles);
+
+  // waxed top slab whose rounded lip overhangs the front
   const barTop = add(
-    new THREE.Mesh(new THREE.BoxGeometry(12.3, 0.14, 1.8), materials.panel),
+    new THREE.Mesh(new RoundedBoxGeometry(barLen + 0.5, 0.15, 2.0, 2, 0.045), materials.barTop),
   );
-  barTop.position.set(0, floorY + 0.95, barZ);
+  barTop.position.set(0, counterTopY - 0.075, barZ + 0.14);
 
+  const lip = add(
+    new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, barLen + 0.44, 14), materials.barTop),
+  );
+  lip.rotation.z = Math.PI / 2;
+  lip.position.set(0, counterTopY - 0.075, barZ + 1.135);
+
+  // brass rail just under the lip, on five brackets
+  const underRailY = floorY + 0.8;
+  const underRail = add(
+    new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, barLen - 0.7, 10), materials.brass),
+  );
+  underRail.rotation.z = Math.PI / 2;
+  underRail.position.set(0, underRailY, barZ + 1.04);
+  const railBrackets = [];
+  for (let i = -2; i <= 2; i += 1) {
+    railBrackets.push({ p: [i * 2.4, underRailY, barZ + 0.88] });
+  }
+  instanced(new THREE.BoxGeometry(0.035, 0.035, 0.34), materials.brass, railBrackets);
+
+  // brass foot rail near the floor
   const footRail = add(
-    new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 11.6, 10), materials.brass),
+    new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, barLen - 1.0, 10), materials.brass),
   );
   footRail.rotation.z = Math.PI / 2;
-  footRail.position.set(0, floorY + 0.22, barZ + 1.05);
+  footRail.position.set(0, floorY + 0.2, barZ + 0.92);
+  const footBrackets = [];
+  for (let i = -2; i <= 2; i += 1) {
+    footBrackets.push({ p: [i * 2.3, floorY + 0.2, barZ + 0.82] });
+  }
+  instanced(new THREE.BoxGeometry(0.03, 0.03, 0.3), materials.brass, footBrackets);
 
-  // back shelf unit
-  const shelfBack = add(
-    new THREE.Mesh(new THREE.BoxGeometry(11.6, 3.2, 0.14), materials.panel),
-  );
-  shelfBack.position.set(0, floorY + 2.4, backZ + 0.2);
-
-  const mirror = add(
-    new THREE.Mesh(new THREE.PlaneGeometry(10.8, 2.4), materials.mirror),
-  );
-  mirror.position.set(0, floorY + 2.7, backZ + 0.28);
-
-  const shelfHeights = [floorY + 1.35, floorY + 2.05, floorY + 2.75];
-  for (const y of shelfHeights) {
-    const shelf = add(
-      new THREE.Mesh(new THREE.BoxGeometry(11.2, 0.07, 0.5), materials.darkWood),
+  // end cheeks, so the counter does not end in a raw edge
+  for (const side of [-1, 1]) {
+    const cheek = add(
+      new THREE.Mesh(new RoundedBoxGeometry(0.12, 0.94, 1.62, 2, 0.025), materials.panelRaised),
     );
-    shelf.position.set(0, y, backZ + 0.48);
+    cheek.position.set(side * (barHalf + 0.04), floorY + 0.47, barZ + 0.06);
   }
 
-  // bottles: instanced bodies + necks, per-instance colour
-  const bottleCount = 42;
-  const bodyGeo = new THREE.CylinderGeometry(0.072, 0.086, 0.42, 8, 1, false);
-  const neckGeo = new THREE.CylinderGeometry(0.031, 0.05, 0.2, 6, 1, false);
-  const bodies = new THREE.InstancedMesh(bodyGeo, materials.bottleGlass, bottleCount);
-  const necks = new THREE.InstancedMesh(neckGeo, materials.bottleGlass, bottleCount);
-  bodies.instanceMatrix.setUsage(THREE.StaticDrawUsage);
-  necks.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+  /* --- back bar ----------------------------------------------------- */
 
+  const backCounterZ = backZ + 0.46;
+  const backSurfaceY = floorY + 0.95;
+
+  // the service counter behind the bar
+  const backCounter = add(
+    new THREE.Mesh(new RoundedBoxGeometry(11.9, 0.9, 0.72, 2, 0.02), materials.panel),
+  );
+  backCounter.position.set(0, floorY + 0.45, backCounterZ);
+
+  const backCounterTop = add(
+    new THREE.Mesh(new RoundedBoxGeometry(12.2, 0.08, 0.86, 2, 0.03), materials.barTop),
+  );
+  backCounterTop.position.set(0, backSurfaceY - 0.04, backCounterZ + 0.02);
+
+  // drawer fronts and brass cup pulls on the service side
+  const drawers = [];
+  const drawerPulls = [];
+  for (let i = 0; i < 6; i += 1) {
+    drawers.push({ p: [-4.96 + i * 1.983, floorY + 0.52, backCounterZ + 0.37] });
+    drawerPulls.push({ p: [-4.96 + i * 1.983, floorY + 0.52, backCounterZ + 0.4] });
+  }
+  instanced(new RoundedBoxGeometry(1.78, 0.58, 0.04, 2, 0.014), materials.darkWood, drawers);
+  instanced(new THREE.TorusGeometry(0.075, 0.012, 4, 12, Math.PI), materials.brass, drawerPulls);
+
+  // tall panelled board behind the shelves
+  const boardH = 3.9;
+  const backBoard = add(
+    new THREE.Mesh(new THREE.BoxGeometry(12.2, boardH, 0.16), materials.board),
+  );
+  backBoard.position.set(0, floorY + 0.3 + boardH / 2, backZ + 0.18);
+
+  const boardTrim = add(
+    new THREE.Mesh(new THREE.BoxGeometry(12.5, 0.14, 0.28), materials.darkWood),
+  );
+  boardTrim.position.set(0, floorY + 0.3 + boardH, backZ + 0.24);
+
+  // the mirror the bottles are reflected in
+  const mirror = add(
+    new THREE.Mesh(new THREE.PlaneGeometry(10.9, 2.4), materials.mirror),
+  );
+  mirror.position.set(0, floorY + 2.3, backZ + 0.27);
+
+  const mirrorFrameParts = [
+    { p: [0, floorY + 1.08, backZ + 0.3], s: [11.06, 0.07, 0.07] },
+    { p: [0, floorY + 3.52, backZ + 0.3], s: [11.06, 0.07, 0.07] },
+    { p: [-5.49, floorY + 2.3, backZ + 0.3], s: [0.07, 2.51, 0.07] },
+    { p: [5.49, floorY + 2.3, backZ + 0.3], s: [0.07, 2.51, 0.07] },
+  ];
+  instanced(new THREE.BoxGeometry(1, 1, 1), materials.brass, mirrorFrameParts);
+
+  // three shelves with brass nosing
+  const shelfYs = [floorY + 1.62, floorY + 2.24, floorY + 2.86];
+  const shelfSlabs = [];
+  const shelfEdges = [];
+  for (const y of shelfYs) {
+    shelfSlabs.push({ p: [0, y, backZ + 0.5] });
+    shelfEdges.push({ p: [0, y + 0.035, backZ + 0.765], s: [11.4, 0.02, 0.02] });
+  }
+  instanced(new THREE.BoxGeometry(11.4, 0.07, 0.52), materials.darkWood, shelfSlabs);
+  instanced(new THREE.BoxGeometry(1, 1, 1), materials.brass, shelfEdges);
+
+  // bottles: instanced bodies + necks, per-instance glass colour
   const palette = [
     new THREE.Color('#5c8f42'), // green glass
     new THREE.Color('#8a4b18'), // amber
@@ -494,58 +840,239 @@ export function buildPub({ scene, floorY = -1.8, room = {} } = {}) {
     new THREE.Color('#3b4a5a'), // clear/blue
   ];
 
-  const dummy = new THREE.Object3D();
-  let placed = 0;
-  for (const shelfY of shelfHeights) {
-    for (let i = 0; i < Math.ceil(bottleCount / shelfHeights.length); i += 1) {
-      if (placed >= bottleCount) break;
-      const x = -5.1 + i * 0.86 + rand(-0.06, 0.06);
-      const z = backZ + 0.52 + rand(-0.03, 0.03);
-      const s = rand(0.85, 1.18);
-      dummy.position.set(x, shelfY + 0.25 * s, z);
-      dummy.rotation.set(0, rand(0, Math.PI), 0);
-      dummy.scale.set(s, s, s);
-      dummy.updateMatrix();
-      bodies.setMatrixAt(placed, dummy.matrix);
+  /**
+   * Fill the shelves with bottles.
+   * rows: [{ y, count, pitch, tall }] — a "tall" row gets slim wine bottles.
+   */
+  const placeBottles = (rows) => {
+    const spiritBodies = { m: [], c: [] };
+    const spiritNecks = { m: [], c: [] };
+    const tallBodies = { m: [], c: [] };
+    const tallNecks = { m: [], c: [] };
 
-      dummy.position.set(x, shelfY + 0.53 * s, z);
-      dummy.updateMatrix();
-      necks.setMatrixAt(placed, dummy.matrix);
+    for (const row of rows) {
+      const startX = -((row.count - 1) * row.pitch) / 2;
+      for (let i = 0; i < row.count; i += 1) {
+        const s = row.tall ? rand(0.94, 1.12) : rand(0.82, 1.26);
+        const x = startX + i * row.pitch + rand(-0.05, 0.05);
+        const z = backZ + 0.52 + rand(-0.025, 0.025);
+        const yaw = rand(0, Math.PI * 2);
+        const bodyH = row.tall ? 0.54 : 0.4;
+        const neckH = row.tall ? 0.26 : 0.19;
+        const colour = palette[(Math.random() * palette.length) | 0];
+        const bodyY = row.y + 0.035 + (bodyH * s) / 2;
+        const neckY = row.y + 0.035 + bodyH * s + (neckH * s) / 2;
+        const body = row.tall ? tallBodies : spiritBodies;
+        const neck = row.tall ? tallNecks : spiritNecks;
+        body.m.push(matrixAt(x, bodyY, z, yaw, s));
+        body.c.push(colour);
+        neck.m.push(matrixAt(x, neckY, z, yaw, s));
+        neck.c.push(colour);
+      }
+    }
 
-      const color = palette[Math.floor(Math.random() * palette.length)];
-      bodies.setColorAt(placed, color);
-      necks.setColorAt(placed, color);
-      placed += 1;
+    const pour = (geometry, group2) => {
+      const im = new THREE.InstancedMesh(geometry, materials.bottleGlass, group2.m.length);
+      im.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+      for (let i = 0; i < group2.m.length; i += 1) {
+        im.setMatrixAt(i, group2.m[i]);
+        im.setColorAt(i, group2.c[i]);
+      }
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      add(im);
+    };
+
+    pour(new THREE.CylinderGeometry(0.075, 0.09, 0.4, 9), spiritBodies);
+    pour(new THREE.CylinderGeometry(0.028, 0.052, 0.19, 7), spiritNecks);
+    pour(new THREE.CylinderGeometry(0.055, 0.065, 0.54, 9), tallBodies);
+    pour(new THREE.CylinderGeometry(0.024, 0.04, 0.26, 7), tallNecks);
+  };
+
+  placeBottles([
+    { y: shelfYs[0], count: 13, pitch: 0.83, tall: false },
+    { y: shelfYs[1], count: 12, pitch: 0.88, tall: false },
+    { y: shelfYs[2], count: 10, pitch: 1.02, tall: true },
+  ]);
+
+  /* glass jars with brass lids and pickled contents */
+  const jarXs = [-5.0, -4.25, -3.5, -2.75];
+  instanced(
+    new THREE.CylinderGeometry(0.115, 0.108, 0.3, 12, 1, true),
+    materials.glass,
+    jarXs.map((x) => ({ p: [x, backSurfaceY + 0.15, backCounterZ + 0.06] })),
+  );
+  instanced(
+    new THREE.CylinderGeometry(0.098, 0.09, 0.2, 10),
+    materials.amberGlass,
+    jarXs.map((x, i) => ({ p: [x, backSurfaceY + 0.11, backCounterZ + 0.06], r: [0, i, 0] })),
+  );
+  instanced(
+    new THREE.CylinderGeometry(0.122, 0.118, 0.035, 12),
+    materials.brass,
+    jarXs.map((x) => ({ p: [x, backSurfaceY + 0.318, backCounterZ + 0.06] })),
+  );
+
+  /* three decanters, slightly different heights */
+  const decanterXs = [-2.05, -1.45, -0.85];
+  instanced(
+    new THREE.SphereGeometry(0.105, 12, 10),
+    materials.amberGlass,
+    decanterXs.map((x, i) => ({
+      p: [x, backSurfaceY + 0.14, backCounterZ + 0.04],
+      s: [1, 1.05 + i * 0.06, 1],
+    })),
+  );
+  instanced(
+    new THREE.CylinderGeometry(0.032, 0.045, 0.14, 9),
+    materials.amberGlass,
+    decanterXs.map((x, i) => ({ p: [x, backSurfaceY + 0.3 + i * 0.01, backCounterZ + 0.04] })),
+  );
+  instanced(
+    new THREE.SphereGeometry(0.046, 10, 8),
+    materials.glass,
+    decanterXs.map((x, i) => ({ p: [x, backSurfaceY + 0.39 + i * 0.01, backCounterZ + 0.04] })),
+  );
+
+  /* a small bar lamp with a warm green-amber shade (emissive, no extra light) */
+  const lampX = 0.55;
+  const lampBase = add(
+    new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.035, 12), materials.brass),
+  );
+  lampBase.position.set(lampX, backSurfaceY + 0.017, backCounterZ + 0.05);
+  const lampStem = add(
+    new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.26, 8), materials.brass),
+  );
+  lampStem.position.set(lampX, backSurfaceY + 0.16, backCounterZ + 0.05);
+  const lampShade = add(
+    new THREE.Mesh(
+      new THREE.CylinderGeometry(0.155, 0.195, 0.2, 14, 1, true),
+      materials.greenShade,
+    ),
+  );
+  lampShade.position.set(lampX, backSurfaceY + 0.38, backCounterZ + 0.05);
+  const lampCap = add(
+    new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), materials.greenShade),
+  );
+  lampCap.position.set(lampX, backSurfaceY + 0.48, backCounterZ + 0.05);
+
+  /* plates stacked on a brass rail */
+  const plateX = 2.35;
+  const plateRail = add(
+    new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.86, 8), materials.brass),
+  );
+  plateRail.position.set(plateX, backSurfaceY + 0.49, backCounterZ + 0.06);
+  const plateStack = [];
+  for (let i = 0; i < 8; i += 1) {
+    plateStack.push({ p: [plateX, backSurfaceY + 0.03 + i * 0.032, backCounterZ + 0.06] });
+  }
+  instanced(new THREE.CylinderGeometry(0.165, 0.15, 0.024, 16), materials.ceramic, plateStack);
+
+  /* a few tumblers drying on the service counter */
+  instanced(
+    new THREE.CylinderGeometry(0.052, 0.044, 0.12, 10, 1, true),
+    materials.glass,
+    [3.3, 3.55, 3.8].map((x) => ({ p: [x, backSurfaceY + 0.065, backCounterZ + 0.12] })),
+  );
+
+  /* wine rack above the shelves: bottles lying on their side */
+  const rackY0 = floorY + 3.32;
+  const rackY1 = floorY + 3.9;
+  instanced(new THREE.BoxGeometry(1, 1, 1), materials.darkWood, [
+    { p: [3.2, rackY0, backZ + 0.44], s: [5.4, 0.07, 0.5] },
+    { p: [3.2, rackY1, backZ + 0.44], s: [5.4, 0.07, 0.5] },
+    { p: [0.9, (rackY0 + rackY1) / 2, backZ + 0.44], s: [0.08, 0.6, 0.5] },
+    { p: [5.5, (rackY0 + rackY1) / 2, backZ + 0.44], s: [0.08, 0.6, 0.5] },
+  ]);
+
+  const rackBottles = [];
+  const rackNecks = [];
+  for (let row = 0; row < 2; row += 1) {
+    for (let i = 0; i < 6; i += 1) {
+      const x = 1.3 + i * 0.76;
+      const y = rackY0 + 0.17 + row * 0.22;
+      rackBottles.push({ p: [x, y, backZ + 0.5], r: [Math.PI / 2, 0, 0] });
+      rackNecks.push({ p: [x, y, backZ + 0.82], r: [Math.PI / 2, 0, 0] });
     }
   }
-  bodies.count = placed;
-  necks.count = placed;
-  bodies.instanceColor.needsUpdate = true;
-  necks.instanceColor.needsUpdate = true;
-  add(bodies);
-  add(necks);
+  instanced(new THREE.CylinderGeometry(0.055, 0.055, 0.46, 9), materials.bottleGlass, rackBottles);
+  instanced(new THREE.CylinderGeometry(0.026, 0.042, 0.14, 7), materials.bottleGlass, rackNecks);
 
-  // hanging glasses over the bar
-  const glassGeo = new THREE.CylinderGeometry(0.055, 0.04, 0.16, 8, 1, true);
-  const glasses = new THREE.InstancedMesh(glassGeo, materials.glass, 14);
-  for (let i = 0; i < 14; i += 1) {
-    dummy.position.set(-3.6 + (i % 7) * 1.05, floorY + 3.35 - Math.floor(i / 7) * 0.34, backZ + 0.75);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.setScalar(1);
-    dummy.updateMatrix();
-    glasses.setMatrixAt(i, dummy.matrix);
-  }
-  add(glasses);
+  /* stemware hanging from a brass rail on the left of the back bar */
+  const glassRailY = floorY + 3.94;
+  const glassRail = add(
+    new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 5.5, 8), materials.brass),
+  );
+  glassRail.rotation.z = Math.PI / 2;
+  glassRail.position.set(-3.1, glassRailY, backZ + 0.64);
 
-  // beer taps on the counter
-  for (const x of [-2.4, -1.5, 1.4, 2.3]) {
-    const tap = add(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.34, 8), materials.brass),
+  const glassXs = [];
+  for (let i = 0; i < 12; i += 1) glassXs.push(-5.6 + i * 0.45);
+  // inverted bowls, stems and feet
+  instanced(
+    new THREE.CylinderGeometry(0.028, 0.078, 0.13, 10, 1, true),
+    materials.glass,
+    glassXs.map((x) => ({ p: [x, glassRailY - 0.195, backZ + 0.64] })),
+  );
+  instanced(
+    new THREE.CylinderGeometry(0.009, 0.009, 0.11, 6),
+    materials.glass,
+    glassXs.map((x) => ({ p: [x, glassRailY - 0.075, backZ + 0.64] })),
+  );
+  instanced(
+    new THREE.CylinderGeometry(0.048, 0.048, 0.012, 10),
+    materials.glass,
+    glassXs.map((x) => ({ p: [x, glassRailY - 0.014, backZ + 0.64] })),
+  );
+
+  /* --- beer taps on the counter ------------------------------------- */
+
+  const tapXs = [-3.0, -2.15, 2.0, 2.85];
+  for (const gx of [-2.575, 2.425]) {
+    const manifold = add(
+      new THREE.Mesh(new RoundedBoxGeometry(1.02, 0.07, 0.16, 2, 0.02), materials.brass),
     );
-    tap.position.set(x, floorY + 1.18, barZ + 0.5);
-    const handle = add(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.2, 0.05), materials.leather));
-    handle.position.set(x, floorY + 1.42, barZ + 0.5);
+    manifold.position.set(gx, counterTopY + 0.035, barZ + 0.34);
+
+    const tray = add(
+      new THREE.Mesh(new RoundedBoxGeometry(1.15, 0.025, 0.42, 2, 0.012), materials.darkWood),
+    );
+    tray.position.set(gx, counterTopY + 0.012, barZ + 0.62);
   }
+
+  instanced(
+    new THREE.CylinderGeometry(0.042, 0.055, 0.24, 10),
+    materials.brass,
+    tapXs.map((x) => ({ p: [x, counterTopY + 0.21, barZ + 0.34] })),
+  );
+  instanced(
+    new THREE.CylinderGeometry(0.024, 0.024, 0.11, 8),
+    materials.brass,
+    tapXs.map((x) => ({ p: [x, counterTopY + 0.31, barZ + 0.42], r: [1.15, 0, 0] })),
+  );
+  instanced(
+    new THREE.CylinderGeometry(0.019, 0.019, 0.15, 8),
+    materials.brass,
+    tapXs.map((x) => ({ p: [x, counterTopY + 0.45, barZ + 0.31], r: [-0.32, 0, 0] })),
+  );
+  instanced(
+    new THREE.SphereGeometry(0.036, 10, 8),
+    materials.leather,
+    tapXs.map((x) => ({ p: [x, counterTopY + 0.52, barZ + 0.28] })),
+  );
+
+  /* three pints waiting on the counter */
+  const pintXs = [-1.1, 1.0, 1.35];
+  instanced(
+    new THREE.CylinderGeometry(0.056, 0.046, 0.19, 10, 1, true),
+    materials.glass,
+    pintXs.map((x) => ({ p: [x, counterTopY + 0.095, barZ + 0.55] })),
+  );
+  instanced(
+    new THREE.CylinderGeometry(0.05, 0.043, 0.13, 10),
+    materials.beer,
+    pintXs.map((x) => ({ p: [x, counterTopY + 0.068, barZ + 0.55] })),
+  );
 
   /* --- window with the night street --------------------------------- */
 
@@ -574,71 +1101,26 @@ export function buildPub({ scene, floorY = -1.8, room = {} } = {}) {
     part.position.set(px, py, pz);
   }
 
-  /* --- furniture ---------------------------------------------------- */
+  /* --- framed pictures above the back bar --------------------------- */
 
-  // banquette along the back wall, left of the bar
-  const banquette = add(
-    new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.5, 0.9), materials.leather),
-  );
-  banquette.position.set(-3.4, floorY + 0.25, backZ + 2.9);
-  const banquetteBack = add(
-    new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.9, 0.22), materials.leather),
-  );
-  banquetteBack.position.set(-3.4, floorY + 0.85, backZ + 2.5);
-
-  // a small round table in front of it
-  const sideTable = add(
-    new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.09, 20), materials.panel),
-  );
-  sideTable.position.set(-3.4, floorY + 0.72, backZ + 4.1);
-  const sideLeg = add(
-    new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.16, 0.64, 10), materials.darkWood),
-  );
-  sideLeg.position.set(-3.4, floorY + 0.36, backZ + 4.1);
-
-  // bar stools
-  for (const x of [-2.2, 0.4, 3.0]) {
-    const seat = add(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.12, 14), materials.leather),
-    );
-    seat.position.set(x, floorY + 0.95, barZ + 1.7);
-    const stem = add(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.9, 8), materials.brass),
-    );
-    stem.position.set(x, floorY + 0.45, barZ + 1.7);
-  }
-
-  // framed pictures on the free stretch of the back wall
-  const paintingA = add(
-    new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.15), new THREE.MeshStandardMaterial({
-      map: createPaintingTexture(1),
-      roughness: 0.85,
-      metalness: 0,
-      emissive: 0x2a1a0c,
-      emissiveIntensity: 0.25,
-    })),
-  );
-  paintingA.position.set(0.6, floorY + 4.35, backZ + 0.12);
+  const paintingA = add(new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.15), materials.paintingA));
+  paintingA.position.set(-2.2, floorY + 5.15, backZ + 0.12);
 
   const frameA = add(
     new THREE.Mesh(new THREE.BoxGeometry(1.68, 1.33, 0.09), materials.brass),
   );
-  frameA.position.set(0.6, floorY + 4.35, backZ + 0.06);
+  frameA.position.set(-2.2, floorY + 5.15, backZ + 0.06);
 
-  const paintingB = add(
-    new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.86), new THREE.MeshStandardMaterial({
-      map: createPaintingTexture(3),
-      roughness: 0.85,
-      metalness: 0,
-      emissive: 0x2a1a0c,
-      emissiveIntensity: 0.22,
-    })),
-  );
-  paintingB.position.set(3.5, floorY + 4.2, backZ + 0.12);
+  const paintingB = add(new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.86), materials.paintingB));
+  paintingB.position.set(2.6, floorY + 5.1, backZ + 0.12);
   const frameB = add(
     new THREE.Mesh(new THREE.BoxGeometry(1.26, 1.02, 0.09), materials.brass),
   );
-  frameB.position.set(3.5, floorY + 4.2, backZ + 0.06);
+  frameB.position.set(2.6, floorY + 5.1, backZ + 0.06);
+
+  /* --- loose furniture (clock, paintings, booths, chairs, rugs...) --- */
+
+  const furniture = buildPubFurniture({ group, floorY, backZ, halfW, depth, add });
 
   /* --- lamps -------------------------------------------------------- */
 
@@ -670,8 +1152,8 @@ export function buildPub({ scene, floorY = -1.8, room = {} } = {}) {
     return light;
   };
 
-  const sconceL = makeSconce(6.6, floorY + 3.9, backZ + 0.32);
-  const sconceR = makeSconce(-6.6, floorY + 3.9, backZ + 0.32);
+  makeSconce(6.9, floorY + 3.9, backZ + 0.32);
+  makeSconce(-6.9, floorY + 3.9, backZ + 0.32);
 
   // back-bar glow: warm pool behind the bottles
   const barGlow = new THREE.PointLight(0xff9a4a, 90, 18, 2);
@@ -691,26 +1173,33 @@ export function buildPub({ scene, floorY = -1.8, room = {} } = {}) {
   group.add(underBar);
   lights.push(underBar);
 
-  const bases = lights.map((light) => light.intensity);
+  // the only added light: the little lamp on the back counter
+  const lampLight = new THREE.PointLight(0xffbe78, 14, 5.5, 2);
+  lampLight.position.set(lampX, backSurfaceY + 0.42, backCounterZ + 0.2);
+  group.add(lampLight);
+  lights.push(lampLight);
+
+  // Note: the light intensities created above are final. There is no per-frame
+  // modulation of lights or emissive values anywhere in this room.
 
   /* --- animation ---------------------------------------------------- */
 
-  let phase = rand(0, Math.PI * 2);
-
+  /*
+   * Lighting is deliberately STEADY. There used to be a slow "candle
+   * breathing" sine on every light plus sine-driven emissiveIntensity on the
+   * bottle glass, the night window and the lamp shades. With the bloom pass
+   * running, any pixel hovering around the threshold pops in and out of the
+   * glow from frame to frame, which reads exactly like flickering sparkles —
+   * the one thing the player asked not to see. Intensities and emissive
+   * values are now set once at build time and never touched again; the wall
+   * clock is the only thing that still moves.
+   */
   const update = (dt, elapsed) => {
-    phase += dt * 0.06;
-    // barely perceptible candle-like breathing: ±3 %
-    const flicker = 1 + Math.sin(elapsed * 0.7 + phase) * 0.022 + Math.sin(elapsed * 1.63 + phase * 1.7) * 0.014;
-    for (let i = 0; i < lights.length; i += 1) {
-      lights[i].intensity = bases[i] * flicker;
-    }
-    // the bottle glass catches the light very slowly
-    materials.bottleGlass.emissiveIntensity = 0.55 + Math.sin(elapsed * 0.23) * 0.1;
-    // the night outside glows a touch stronger now and then
-    materials.night.emissiveIntensity = 0.5 + Math.sin(elapsed * 0.11 + 1.4) * 0.06;
+    furniture?.update?.(dt, elapsed);
   };
 
   const dispose = () => {
+    furniture?.dispose?.();
     scene.remove(group);
     group.traverse((obj) => {
       if (obj.geometry) obj.geometry.dispose();
@@ -718,8 +1207,15 @@ export function buildPub({ scene, floorY = -1.8, room = {} } = {}) {
     for (const mat of Object.values(materials)) mat.dispose?.();
     floorTex.dispose();
     wallTex.dispose();
-    panelTex.dispose();
     nightTex.dispose();
+    panelTex.dispose();
+    panelBump.dispose();
+    boardTex.dispose();
+    boardBump.dispose();
+    barTopTex.dispose();
+    barTopBump.dispose();
+    paintingTexA.dispose();
+    paintingTexB.dispose();
     backdrop.dispose();
   };
 
