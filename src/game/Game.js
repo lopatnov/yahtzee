@@ -3,6 +3,9 @@
  *
  * The Game owns the state machine and talks to the 3D table through the
  * DiceTable contract only (roll / setHeld / resetHeld / values / ...).
+ *
+ * Every user-facing string comes from i18n (`t()`), so the HUD, the turn
+ * banner and the final screen follow the active locale.
  */
 
 import {
@@ -19,6 +22,7 @@ import { Scoreboard } from '../ui/scoreboard.js';
 import { launchConfetti, stopConfetti } from '../ui/confetti.js';
 import { initHelp, openHelp } from '../ui/help.js';
 import { audio } from '../scene/audio.js';
+import { STRINGS, getLocale, t } from '../i18n.js';
 
 const ROUNDS = 13;
 
@@ -40,6 +44,21 @@ function escapeHtml(value) {
   });
 }
 
+/**
+ * Localized display name for a music track id, falling back to the name the
+ * audio engine carries and finally to a generic label.
+ * @param {string|null|undefined} id
+ * @param {string} [fallback]
+ * @returns {string}
+ */
+function trackLabel(id, fallback) {
+  if (id) {
+    const label = STRINGS[getLocale()]?.[`music.track.${id}`];
+    if (typeof label === 'string' && label) return label;
+  }
+  return fallback || t('music.fallback');
+}
+
 /** Fallback when a scene call fails: a random throw. */
 function randomDice() {
   return Array.from({ length: 5 }, () => 1 + Math.floor(Math.random() * 6));
@@ -55,7 +74,9 @@ export class Game {
     this.audio = audio;
 
     this.players = (players || []).map((player, index) => ({
-      name: (player.name || '').trim() || `Игрок ${index + 1}`,
+      name:
+        (player.name || '').trim() ||
+        t(player.isBot ? 'setup.defaultBot' : 'setup.defaultHuman', { n: index + 1 }),
       isBot: !!player.isBot,
       diceSet: Number.isInteger(player.diceSet) ? player.diceSet : index % 4,
       card: emptyCard(),
@@ -77,9 +98,13 @@ export class Game {
       hud: document.getElementById('hud'),
       scorecard: document.getElementById('scorecard'),
       player: document.getElementById('hud-player'),
+      playerLabel: document.getElementById('hud-player-label'),
       round: document.getElementById('hud-round'),
+      roundLabel: document.getElementById('hud-round-label'),
       rolls: document.getElementById('hud-rolls'),
+      rollsLabel: document.getElementById('hud-rolls-label'),
       rollBtn: document.getElementById('roll-btn'),
+      rollLabel: document.getElementById('roll-label'),
       muteBtn: document.getElementById('mute-btn'),
       banner: document.getElementById('banner'),
       final: document.getElementById('final'),
@@ -88,6 +113,7 @@ export class Game {
       musicNextBtn: document.getElementById('music-next-btn'),
       helpBtn: document.getElementById('help-btn'),
       helpPanel: document.getElementById('help-panel'),
+      linkedin: document.getElementById('linkedin-hud'),
     };
 
     this.scoreboard = new Scoreboard(document.getElementById('scoreboard'), {
@@ -102,6 +128,7 @@ export class Game {
     });
     this.el.musicBtn?.addEventListener('click', () => this.toggleMusic());
     this.el.musicNextBtn?.addEventListener('click', () => this.nextMusic());
+    this.applyChromeLabels();
     this.updateMusicButton();
 
     this.onKeyDown = (event) => {
@@ -130,6 +157,46 @@ export class Game {
     return new Promise((resolve) => setTimeout(resolve, Math.max(0, Math.round(ms * scale))));
   }
 
+  /**
+   * Locale-dependent chrome: chip labels, icon-button titles, LinkedIn link.
+   * Cheap enough to repeat on every render, so the HUD also follows a locale
+   * switch made while a game is in progress.
+   */
+  applyChromeLabels() {
+    const el = this.el;
+    if (el.playerLabel) el.playerLabel.textContent = t('hud.player');
+    if (el.roundLabel) el.roundLabel.textContent = t('hud.round');
+    if (el.rollsLabel) el.rollsLabel.textContent = t('hud.rolls');
+
+    if (el.helpBtn) {
+      const help = t('help.button');
+      el.helpBtn.title = help;
+      el.helpBtn.setAttribute('aria-label', help);
+    }
+
+    if (el.musicNextBtn) {
+      const next = t('music.next');
+      el.musicNextBtn.title = next;
+      el.musicNextBtn.setAttribute('aria-label', next);
+    }
+
+    if (el.muteBtn) {
+      const mute = this.muted ? t('sound.off') : t('sound.on');
+      el.muteBtn.title = mute;
+      el.muteBtn.setAttribute('aria-label', mute);
+      el.muteBtn.setAttribute('aria-pressed', String(this.muted));
+      el.muteBtn.textContent = this.muted ? '×' : '♪';
+      el.muteBtn.classList.toggle('off', this.muted);
+    }
+
+    if (el.linkedin) {
+      const label = t('linkedin.aria');
+      el.linkedin.setAttribute('aria-label', label);
+      el.linkedin.title = label;
+      el.linkedin.href = t('linkedin.url');
+    }
+  }
+
   /** Start the first turn. */
   async start() {
     if (this.phase !== 'playing') return;
@@ -142,6 +209,7 @@ export class Game {
     } catch (error) {
       console.warn('[yahtzee] music failed to start', error);
     }
+    this.applyChromeLabels();
     this.updateMusicButton();
     this.render();
     await this.prepareTurn(true);
@@ -169,7 +237,7 @@ export class Game {
       console.warn('[yahtzee] table reset failed', error);
     }
 
-    if (announce) await this.showBanner(`Ход игрока: ${player.name}`, 1500);
+    if (announce) await this.showBanner(t('banner.turn', { name: player.name }), 1500);
     if (this.phase !== 'playing') return;
 
     this.render();
@@ -384,9 +452,8 @@ export class Game {
     this.audio.musicPlay(id);
     this.updateMusicButton();
     if (this.el.banner) {
-      const name =
-        this.audio.MUSIC_TRACKS.find((track) => track.id === id)?.name || 'Мелодия';
-      this.showBanner(`♪ ${name}`, 1200);
+      const name = trackLabel(id, this.audio.musicTrackName);
+      this.showBanner(t('music.nowPlaying', { name }), 1200);
     }
   }
 
@@ -396,27 +463,27 @@ export class Game {
     const playing = this.audio.musicPlaying;
     btn.setAttribute('aria-pressed', String(playing));
     btn.classList.toggle('off', !playing);
-    const name = this.audio.musicTrackName || 'Музыка';
-    btn.title = playing ? `Музыка: ${name} (нажмите, чтобы выключить)` : 'Музыка выключена';
+    const name = trackLabel(this.audio.musicTrackId, this.audio.musicTrackName);
+    const title = playing ? t('music.playing', { name }) : t('music.paused');
+    btn.title = title;
+    btn.setAttribute('aria-label', title);
   }
 
   toggleMute() {
     this.muted = !this.muted;
     this.audio.setMuted(this.muted);
-    if (this.el.muteBtn) {
-      this.el.muteBtn.setAttribute('aria-pressed', String(this.muted));
-      this.el.muteBtn.textContent = this.muted ? '×' : '♪';
-      this.el.muteBtn.title = this.muted ? 'Звук выключен' : 'Звук включён';
-      this.el.muteBtn.classList.toggle('off', this.muted);
-    }
+    this.applyChromeLabels();
   }
 
   /** Redraw HUD + scorecard from state. */
   render() {
     const player = this.current;
 
+    this.applyChromeLabels();
+
     if (this.el.player) {
-      this.el.player.textContent = player ? `${player.name}${player.isBot ? ' · ИИ' : ''}` : '—';
+      const suffix = player?.isBot ? t('hud.aiSuffix') : '';
+      this.el.player.textContent = player ? `${player.name}${suffix}` : '—';
     }
     if (this.el.round) this.el.round.textContent = `${this.round} / ${ROUNDS}`;
     if (this.el.rolls) this.el.rolls.textContent = String(this.rollsLeft);
@@ -425,10 +492,12 @@ export class Game {
       const canRoll =
         this.phase === 'playing' && !!player && !player.isBot && this.rollsLeft > 0 && !this.busy;
       this.el.rollBtn.disabled = !canRoll;
-      if (this.phase === 'finished') this.el.rollBtn.textContent = 'Партия окончена';
-      else if (player?.isBot) this.el.rollBtn.textContent = 'Ход ИИ…';
-      else if (this.rollsLeft > 0) this.el.rollBtn.textContent = 'Бросить';
-      else this.el.rollBtn.textContent = 'Выберите клетку';
+      let label;
+      if (this.phase === 'finished') label = t('roll.finished');
+      else if (player?.isBot) label = t('roll.botTurn');
+      else if (this.rollsLeft > 0) label = t('roll.btn');
+      else label = t('roll.chooseCell');
+      this.setRollLabel(label);
     }
 
     this.scoreboard.render({
@@ -437,6 +506,19 @@ export class Game {
       dice: this.dice,
       interactive: !!(player && !player.isBot) && this.phase === 'playing',
     });
+  }
+
+  /**
+   * Write the roll button caption without destroying its cup icon.
+   * @param {string} label
+   */
+  setRollLabel(label) {
+    const span = this.el.rollLabel || this.el.rollBtn?.querySelector?.('.roll-label');
+    if (span) {
+      span.textContent = label;
+    } else if (this.el.rollBtn) {
+      this.el.rollBtn.textContent = label;
+    }
   }
 
   /** Final screen with ranking + confetti. */
@@ -452,7 +534,7 @@ export class Game {
         isBot: player.isBot,
         total: totalScore(player.card),
       }))
-      .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'ru'));
+      .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, getLocale()));
 
     this.winner = this.ranking[0] || null;
     this.render();
@@ -481,19 +563,21 @@ export class Game {
         (entry, place) => `<li class="rank-row ${place === 0 ? 'winner' : ''}" data-place="${place + 1}">
           <span class="rank-medal">${medals[place] || `${place + 1}.`}</span>
           <span class="rank-name">${escapeHtml(entry.name)}</span>
-          <span class="rank-mode">${entry.isBot ? 'ИИ' : 'человек'}</span>
+          <span class="rank-mode">${escapeHtml(t(entry.isBot ? 'final.mode.bot' : 'final.mode.human'))}</span>
           <span class="rank-total">${entry.total}</span>
         </li>`,
       )
       .join('');
 
+    const points = t('final.points', { n: winner ? winner.total : 0 });
+
     root.innerHTML = `<div class="final-card">
-      <p class="final-kicker">Партия завершена · ${ROUNDS} раундов</p>
-      <h2 class="final-title">Победитель</h2>
+      <p class="final-kicker">${escapeHtml(t('final.kicker', { rounds: ROUNDS }))}</p>
+      <h2 class="final-title">${escapeHtml(t('final.winner'))}</h2>
       <p id="final-winner" class="final-winner">${escapeHtml(winner ? winner.name : '—')}</p>
-      <p class="final-score">${winner ? winner.total : 0} очков${tied ? ' · ничья по очкам' : ''}</p>
+      <p class="final-score">${escapeHtml(points)}${tied ? escapeHtml(t('final.tie')) : ''}</p>
       <ol class="final-ranking">${rows}</ol>
-      <button id="new-game-btn" class="btn btn-roll" type="button">Новая игра</button>
+      <button id="new-game-btn" class="btn btn-roll" type="button">${escapeHtml(t('final.newGame'))}</button>
     </div>`;
 
     root.classList.remove('hidden');

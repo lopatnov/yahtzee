@@ -7,9 +7,14 @@ import { DiceTable } from './scene/DiceTable.js';
 import { audio } from './scene/audio.js';
 import { Game } from './game/Game.js';
 import { renderSetup } from './ui/setup.js';
+import { initLocale } from './i18n.js';
 
 const params = new URLSearchParams(window.location.search);
 const fast = params.get('fast') === '1';
+
+// Language first: it also sets <html lang>, the document title and the meta
+// description, so the setup screen renders already localized.
+initLocale();
 
 /** Exposed for tests / debugging. */
 window.__yahtzee = {

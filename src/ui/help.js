@@ -5,116 +5,20 @@
  * brings and a concrete example of five dice, where the dice that form the
  * combination are highlighted.
  *
- * The panel is plain DOM, built once and toggled with classes.
+ * All texts come from the active locale: the entries from i18n-help.js
+ * (getHelp(getLocale())), the panel chrome from i18n.js (t()). The markup is
+ * rebuilt at openHelp() time, so switching the language and reopening the
+ * panel shows the new language; the listeners are wired only once.
  */
 
-/** All 13 categories in scorecard order, with a plain-language explanation. */
-export const HELP = [
-  {
-    id: 'ones',
-    name: 'Единицы',
-    points: 'Сумма кубиков с единицей',
-    hint: 'Считай только кубики, где выпало 1. Остальные кубики не дают очков.',
-    example: [1, 1, 1, 3, 6],
-    hl: [0, 1, 2],
-  },
-  {
-    id: 'twos',
-    name: 'Двойки',
-    points: 'Сумма кубиков с двойкой',
-    hint: 'Считай только кубики, где выпало 2.',
-    example: [2, 2, 4, 5, 6],
-    hl: [0, 1],
-  },
-  {
-    id: 'threes',
-    name: 'Тройки',
-    points: 'Сумма кубиков с тройкой',
-    hint: 'Считай только кубики, где выпало 3.',
-    example: [3, 3, 3, 1, 5],
-    hl: [0, 1, 2],
-  },
-  {
-    id: 'fours',
-    name: 'Четвёрки',
-    points: 'Сумма кубиков с четвёркой',
-    hint: 'Считай только кубики, где выпало 4.',
-    example: [4, 4, 1, 2, 6],
-    hl: [0, 1],
-  },
-  {
-    id: 'fives',
-    name: 'Пятёрки',
-    points: 'Сумма кубиков с пятёркой',
-    hint: 'Считай только кубики, где выпало 5.',
-    example: [5, 5, 5, 2, 3],
-    hl: [0, 1, 2],
-  },
-  {
-    id: 'sixes',
-    name: 'Шестёрки',
-    points: 'Сумма кубиков с шестёркой',
-    hint: 'Считай только кубики, где выпало 6.',
-    example: [6, 6, 1, 3, 4],
-    hl: [0, 1],
-  },
-  {
-    id: 'threeKind',
-    name: 'Сет',
-    points: 'Сумма всех пяти кубиков',
-    hint: 'Нужно хотя бы три одинаковых кубика. Очки — сумма всех пяти кубиков, а не только тройки.',
-    example: [4, 4, 4, 2, 1],
-    hl: [0, 1, 2],
-  },
-  {
-    id: 'fourKind',
-    name: 'Каре',
-    points: 'Сумма всех пяти кубиков',
-    hint: 'Нужно хотя бы четыре одинаковых кубика. Очки — сумма всех пяти.',
-    example: [5, 5, 5, 5, 2],
-    hl: [0, 1, 2, 3],
-  },
-  {
-    id: 'fullHouse',
-    name: 'Фулл-хаус',
-    points: 'Всегда 25 очков',
-    hint: 'Три кубика одного числа и два — другого. Сумма не важна, всегда ровно 25.',
-    example: [3, 3, 3, 6, 6],
-    hl: [0, 1, 2, 3, 4],
-  },
-  {
-    id: 'smallStraight',
-    name: 'Малый стрит',
-    points: 'Всегда 30 очков',
-    hint: 'Четыре кубика подряд: 1-2-3-4, 2-3-4-5 или 3-4-5-6. Пятый любой.',
-    example: [1, 2, 3, 4, 6],
-    hl: [0, 1, 2, 3],
-  },
-  {
-    id: 'largeStraight',
-    name: 'Большой стрит',
-    points: 'Всегда 40 очков',
-    hint: 'Пять кубиков подряд: 1-2-3-4-5 или 2-3-4-5-6.',
-    example: [2, 3, 4, 5, 6],
-    hl: [0, 1, 2, 3, 4],
-  },
-  {
-    id: 'yahtzee',
-    name: 'Яцзы (покер)',
-    points: 'Всегда 50 очков',
-    hint: 'Все пять кубиков одинаковые. Самая редкая и самая дорогая комбинация.',
-    example: [6, 6, 6, 6, 6],
-    hl: [0, 1, 2, 3, 4],
-  },
-  {
-    id: 'chance',
-    name: 'Шанс',
-    points: 'Сумма всех пяти кубиков',
-    hint: 'Просто сумма всех кубиков без всяких условий. Запасной вариант, когда ничего не сложилось.',
-    example: [6, 5, 4, 3, 2],
-    hl: [0, 1, 2, 3, 4],
-  },
-];
+import { getLocale, t } from '../i18n.js';
+import { HELP_BY_LOCALE, getHelp } from '../i18n-help.js';
+
+/**
+ * Base (English) help entries, kept for backwards compatibility.
+ * The panel itself always renders from getHelp(getLocale()).
+ */
+export const HELP = HELP_BY_LOCALE.en;
 
 /** Pip coordinates inside a 0..100 square, per face value. */
 const PIPS = {
@@ -151,6 +55,24 @@ const PIPS = {
   ],
 };
 
+/** @param {unknown} value */
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (ch) => {
+    switch (ch) {
+      case '&':
+        return '&amp;';
+      case '<':
+        return '&lt;';
+      case '>':
+        return '&gt;';
+      case '"':
+        return '&quot;';
+      default:
+        return '&#39;';
+    }
+  });
+}
+
 /**
  * One small die face as inline SVG.
  * @param {number} value 1..6
@@ -180,55 +102,93 @@ export function renderDiceRow(values, hl = []) {
     .join('')}</div>`;
 }
 
+/** @param {{id:string,name:string,points:string,hint:string,example:number[],hl:number[]}} entry */
 function itemHtml(entry) {
-  return `<li class="help-item" id="help-cat-${entry.id}" data-cat="${entry.id}">
+  return `<li class="help-item" id="help-cat-${escapeHtml(entry.id)}" data-cat="${escapeHtml(entry.id)}">
     <div class="help-item-head">
-      <span class="help-name">${entry.name}</span>
-      <span class="help-points">${entry.points}</span>
+      <span class="help-name">${escapeHtml(entry.name)}</span>
+      <span class="help-points">${escapeHtml(entry.points)}</span>
     </div>
     ${renderDiceRow(entry.example, entry.hl)}
-    <p class="help-hint">${entry.hint}</p>
+    <p class="help-hint">${escapeHtml(entry.hint)}</p>
   </li>`;
+}
+
+/**
+ * The bonus sentence, with the localized "+35" wrapped in <b> so it keeps the
+ * gold accent it had before the texts moved into the dictionary.
+ * @returns {string}
+ */
+function bonusHtml() {
+  return escapeHtml(t('help.foot.bonus')).replace('+35', '<b>+35</b>');
+}
+
+/** Full panel markup for the active locale. */
+function panelHtml() {
+  const entries = getHelp(getLocale());
+  return `<div class="help-card" role="document">
+    <header class="help-head">
+      <div>
+        <h2 id="help-title">${escapeHtml(t('help.title'))}</h2>
+        <p class="help-lead">${escapeHtml(t('help.lead'))}</p>
+      </div>
+      <button id="help-close" class="btn btn-ghost help-close" type="button" aria-label="${escapeHtml(
+        t('help.close'),
+      )}">×</button>
+    </header>
+    <ul class="help-list" id="help-list">
+      ${entries.map(itemHtml).join('')}
+    </ul>
+    <footer class="help-foot">
+      <strong>${escapeHtml(t('help.foot.upperLabel'))}</strong> ${bonusHtml()}
+      ${escapeHtml(t('help.foot.rounds'))}
+      ${escapeHtml(t('help.foot.zero'))}
+    </footer>
+  </div>`;
 }
 
 let panelEl = null;
 let listEl = null;
+let buttonEl = null;
+let closeEl = null;
 let lastFocused = null;
 
-/** Build the panel markup inside `panel` and wire its buttons. */
+/** Render the panel for the active locale; `listEl` is refreshed with it. */
+function build() {
+  if (!panelEl) return;
+  panelEl.innerHTML = panelHtml();
+  listEl = panelEl.querySelector('#help-list');
+}
+
+/** Build the panel markup inside `panel` and wire its buttons (once). */
 export function initHelp({ panel, button, close } = {}) {
   if (!panel) return null;
   panelEl = panel;
+  buttonEl = button || null;
 
-  panel.innerHTML = `<div class="help-card" role="document">
-    <header class="help-head">
-      <div>
-        <h2 id="help-title">Комбинации</h2>
-        <p class="help-lead">Каждая строка таблицы очков — одна комбинация. Здесь видно, что она значит и сколько приносит.</p>
-      </div>
-      <button id="help-close" class="btn btn-ghost help-close" type="button" aria-label="Закрыть">×</button>
-    </header>
-    <ul class="help-list" id="help-list">
-      ${HELP.map(itemHtml).join('')}
-    </ul>
-    <footer class="help-foot">
-      <strong>Верхняя секция:</strong> если сумма шести верхних строк 63 и больше, сверху добавляется бонус <b>+35</b>.
-      Каждая комбинация записывается один раз за игру — всего 13 раундов.
-      Если комбинация не сложилась, её всё равно придётся записать: тогда в неё идут 0 очков.
-    </footer>
-  </div>`;
+  build();
+  closeEl = close || panel.querySelector('#help-close');
 
-  listEl = panel.querySelector('#help-list');
-  const closeBtn = close || panel.querySelector('#help-close');
-
-  closeBtn?.addEventListener('click', () => closeHelp());
+  // Delegated, so rebuilding the markup on open keeps the handlers working.
   panel.addEventListener('click', (event) => {
+    const target = /** @type {HTMLElement|null} */ (event.target);
+    if (target?.closest?.('#help-close')) {
+      event.preventDefault();
+      closeHelp();
+      return;
+    }
     if (event.target === panel) closeHelp();
   });
-  button?.addEventListener('click', () => toggleHelp());
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && isOpen()) closeHelp();
-  });
+
+  if (buttonEl) {
+    buttonEl.addEventListener('click', () => toggleHelp());
+  }
+
+  if (typeof document !== 'undefined' && document) {
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && isOpen()) closeHelp();
+    });
+  }
 
   return panelEl;
 }
@@ -239,6 +199,10 @@ export function isOpen() {
 
 export function openHelp(catId) {
   if (!panelEl) return;
+  // Rebuild first: the texts must match the locale active right now.
+  build();
+  closeEl = panelEl.querySelector('#help-close');
+
   lastFocused = typeof document !== 'undefined' ? document.activeElement : null;
   panelEl.classList.remove('hidden');
   panelEl.setAttribute('aria-hidden', 'false');
@@ -261,8 +225,9 @@ export function closeHelp() {
   panelEl.classList.add('hidden');
   panelEl.setAttribute('aria-hidden', 'true');
   document.body.classList.remove('help-open');
-  if (lastFocused && typeof lastFocused.focus === 'function') lastFocused.focus();
+  const back = lastFocused;
   lastFocused = null;
+  if (back && typeof back.focus === 'function' && document.contains(back)) back.focus();
 }
 
 export function toggleHelp(catId) {

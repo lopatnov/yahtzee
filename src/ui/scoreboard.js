@@ -3,6 +3,10 @@
  *
  * Pure DOM rendering, no framework. Event handlers are delegated on the root
  * element once, so re-rendering the table does not lose them.
+ *
+ * All labels and tooltips come from the active locale at render time
+ * (i18n.js `t()` for the fixed labels, i18n-help.js for the row hints), so a
+ * language switch shows up on the next render (or on `refresh()`).
  */
 
 import {
@@ -12,12 +16,10 @@ import {
   upperBonus,
   upperSum,
 } from '../game/rules.js';
-import { HELP } from './help.js';
+import { getLocale, t } from '../i18n.js';
+import { getHelp } from '../i18n-help.js';
 
 const UPPER_TARGET = 63;
-
-/** Short one-line rule per category, used as the native row tooltip. */
-const HINTS = Object.fromEntries(HELP.map((entry) => [entry.id, entry.hint]));
 
 /** @param {unknown} value */
 function escapeHtml(value) {
@@ -37,6 +39,25 @@ function escapeHtml(value) {
   });
 }
 
+/**
+ * Localized row hints for the active locale, keyed by category id.
+ * @returns {Record<string, string>}
+ */
+function hintsByCategory() {
+  return Object.fromEntries(getHelp(getLocale()).map((entry) => [entry.id, entry.hint]));
+}
+
+/**
+ * Localized category name; falls back to the rules.js name if the key is gone.
+ * @param {{id: string, name: string}} cat
+ * @returns {string}
+ */
+function catName(cat) {
+  const key = `cat.${cat.id}`;
+  const label = t(key);
+  return label === key ? cat.name : label;
+}
+
 export class Scoreboard {
   /**
    * @param {HTMLElement|null} root
@@ -48,6 +69,7 @@ export class Scoreboard {
     this.onHover = onHover;
     this.onInfo = onInfo;
     this.lastRow = null;
+    this.lastState = null;
 
     if (this.root) {
       this.root.addEventListener('click', (event) => {
@@ -81,7 +103,18 @@ export class Scoreboard {
         this.lastRow = null;
         this.onHover?.(null);
       });
+
+      // The language selector may live outside this module: re-render in the
+      // new locale on request instead of waiting for the next game render.
+      if (typeof document !== 'undefined' && document?.addEventListener) {
+        document.addEventListener('yahtzee:localechange', () => this.refresh());
+      }
     }
+  }
+
+  /** Re-render the last state (e.g. after a language switch). */
+  refresh() {
+    if (this.lastState) this.render(this.lastState);
   }
 
   /**
@@ -89,6 +122,7 @@ export class Scoreboard {
    */
   render(state = {}) {
     if (!this.root) return;
+    this.lastState = state;
 
     const players = Array.isArray(state.players) ? state.players : [];
     const current = Number.isInteger(state.currentIndex) ? state.currentIndex : -1;
@@ -99,6 +133,8 @@ export class Scoreboard {
       this.root.innerHTML = '';
       return;
     }
+
+    const hints = hintsByCategory();
 
     const head = players
       .map((player, index) => {
@@ -133,20 +169,25 @@ export class Scoreboard {
       return `<td class="${classes.join(' ')}" data-player="${index}" data-cat="${catId}">·</td>`;
     };
 
-    const categoryRow = (cat) =>
-      `<tr class="cat-row ${cat.section}" data-cat="${cat.id}" data-section="${cat.section}" title="${escapeHtml(HINTS[cat.id] || '')}">
+    const categoryRow = (cat) => {
+      const name = catName(cat);
+      const hint = hints[cat.id] || '';
+      return `<tr class="cat-row ${cat.section}" data-cat="${cat.id}" data-section="${cat.section}" title="${escapeHtml(hint)}">
         <th class="cat-name" scope="row">
-          <button class="cat-info" type="button" data-cat="${cat.id}" aria-label="Что это за комбинация: ${escapeHtml(cat.name)}" title="${escapeHtml(HINTS[cat.id] || '')}">?</button>
-          <span class="cat-label">${escapeHtml(cat.name)}</span>
+          <button class="cat-info" type="button" data-cat="${cat.id}" aria-label="${escapeHtml(
+            t('scoreboard.infoAria', { name }),
+          )}" title="${escapeHtml(hint)}">?</button>
+          <span class="cat-label">${escapeHtml(name)}</span>
         </th>
         ${players.map((player, index) => cell(player, index, cat.id)).join('')}
       </tr>`;
+    };
 
     const upper = CATEGORIES.filter((cat) => cat.section === 'upper');
     const lower = CATEGORIES.filter((cat) => cat.section === 'lower');
 
     const subtotalRow = `<tr class="sub-row">
-      <th class="cat-name" scope="row">Сумма верхней</th>
+      <th class="cat-name" scope="row">${escapeHtml(t('scoreboard.upperSum'))}</th>
       ${players
         .map((player, index) => {
           const active = index === current;
@@ -156,7 +197,7 @@ export class Scoreboard {
     </tr>`;
 
     const bonusRow = `<tr class="bonus-row">
-      <th class="cat-name" scope="row">Бонус <span class="bonus-hint">+35</span></th>
+      <th class="cat-name" scope="row">${escapeHtml(t('scoreboard.bonus'))} <span class="bonus-hint">+35</span></th>
       ${players
         .map((player, index) => {
           const active = index === current;
@@ -165,7 +206,9 @@ export class Scoreboard {
           const progress = Math.min(sum, UPPER_TARGET);
           const pct = Math.round((progress / UPPER_TARGET) * 100);
           const done = bonus > 0;
-          return `<td class="val bonus ${active ? 'active-col' : ''} ${done ? 'earned' : ''}" data-player="${index}" title="Верхняя секция ${sum} из ${UPPER_TARGET}">
+          return `<td class="val bonus ${active ? 'active-col' : ''} ${done ? 'earned' : ''}" data-player="${index}" title="${escapeHtml(
+            t('scoreboard.upperProgress', { sum, target: UPPER_TARGET }),
+          )}">
             <span class="bonus-value">${done ? '+35' : ''}</span>
             <span class="bonus-progress"><span class="bonus-bar" style="--pct:${pct}%"></span><span class="bonus-num">${progress}/${UPPER_TARGET}</span></span>
           </td>`;
@@ -174,7 +217,7 @@ export class Scoreboard {
     </tr>`;
 
     const totalRow = `<tr class="total-row">
-      <th class="cat-name" scope="row">Итого</th>
+      <th class="cat-name" scope="row">${escapeHtml(t('scoreboard.total'))}</th>
       ${players
         .map((player, index) => {
           const active = index === current;
@@ -184,22 +227,24 @@ export class Scoreboard {
     </tr>`;
 
     const sectionHeading = (title) =>
-      `<tr class="section-row"><th class="section-name" colspan="${players.length + 1}">${title}</th></tr>`;
+      `<tr class="section-row"><th class="section-name" colspan="${players.length + 1}">${escapeHtml(
+        title,
+      )}</th></tr>`;
 
     this.root.innerHTML = `<div class="sb-scroll">
       <table class="sb-table">
         <thead>
           <tr>
-            <th class="cat-head" scope="col">Категория</th>
+            <th class="cat-head" scope="col">${escapeHtml(t('scoreboard.category'))}</th>
             ${head}
           </tr>
         </thead>
         <tbody>
-          ${sectionHeading('Верхняя секция')}
+          ${sectionHeading(t('scoreboard.upperSection'))}
           ${upper.map(categoryRow).join('')}
           ${subtotalRow}
           ${bonusRow}
-          ${sectionHeading('Нижняя секция')}
+          ${sectionHeading(t('scoreboard.lowerSection'))}
           ${lower.map(categoryRow).join('')}
           ${totalRow}
         </tbody>
