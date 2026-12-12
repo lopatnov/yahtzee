@@ -108,6 +108,19 @@ body {
   inset: 0;
   z-index: 0;
 
+  &.is-loading::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    width: 2rem;
+    height: 2rem;
+    margin: auto;
+    border: 3px solid rgba(232, 195, 122, 0.3);
+    border-top-color: $gold;
+    border-radius: 50%;
+    animation: startSpin 0.7s linear infinite;
+  }
+
   canvas {
     display: block;
     width: 100% !important;
@@ -777,6 +790,31 @@ thead .pl.active-col {
 .start-btn {
   width: 100%;
   margin-top: 0.3rem;
+
+  &.is-loading {
+    opacity: 0.85;
+    cursor: wait;
+  }
+
+  .start-spinner {
+    display: none;
+    width: 0.9em;
+    height: 0.9em;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: startSpin 0.7s linear infinite;
+  }
+
+  &.is-loading .start-spinner {
+    display: inline-block;
+  }
+}
+
+@keyframes startSpin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .setup-hint {

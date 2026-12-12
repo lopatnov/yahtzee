@@ -237,22 +237,37 @@ function selectDiceSet(button, slots, paint) {
  * @param {{count:number}} state
  * @param {{name:string,isBot:boolean,diceSet:number}[]} slots
  * @param {{id:string,name?:string}[]} sets
- * @param {(payload:{players:{name:string,isBot:boolean,diceSet:number}[]})=>void} [onStart]
+ * @param {(payload:{players:{name:string,isBot:boolean,diceSet:number}[]})=>void|Promise<void>} [onStart]
  */
-function startGame(root, state, slots, sets, onStart) {
+async function startGame(root, state, slots, sets, onStart) {
+  const button = /** @type {HTMLButtonElement|null} */ (root.querySelector('#start-btn'));
+  if (!button || button.disabled) return;
+
   const players = slots.slice(0, state.count).map((slot, index) => ({
     name: (slot.name || '').trim() || defaultNameFor(slot, index),
     isBot: !!slot.isBot,
     diceSet: slot.diceSet % sets.length,
   }));
-  root.classList.add('leaving');
-  onStart?.({ players });
+
+  button.disabled = true;
+  button.classList.add('is-loading');
+  button.setAttribute('aria-busy', 'true');
+
+  try {
+    await onStart?.({ players });
+    root.classList.add('leaving');
+  } catch (error) {
+    button.disabled = false;
+    button.classList.remove('is-loading');
+    button.removeAttribute('aria-busy');
+    console.error('[yahtzee] game startup failed', error);
+  }
 }
 
 /**
  * Render the setup screen into `root`.
  * @param {HTMLElement|null} root
- * @param {{onStart?: (payload: {players: {name:string,isBot:boolean,diceSet:number}[]}) => void}} options
+ * @param {{onStart?: (payload: {players: {name:string,isBot:boolean,diceSet:number}[]}) => void | Promise<void>}} options
  */
 export function renderSetup(root, { onStart } = {}) {
   if (!root) return null;
@@ -330,7 +345,7 @@ export function renderSetup(root, { onStart } = {}) {
             .join('')}
         </div>
 
-        <button id="start-btn" class="btn btn-roll start-btn" type="button">${escapeHtml(t('setup.start'))}</button>
+        <button id="start-btn" class="btn btn-roll start-btn" type="button">${escapeHtml(t('setup.start'))}<span class="start-spinner" aria-hidden="true"></span></button>
         <p class="setup-hint">${escapeHtml(t('setup.hint'))}</p>
 
         <p class="setup-foot">
@@ -375,7 +390,7 @@ export function renderSetup(root, { onStart } = {}) {
     }
 
     if (target.closest('#start-btn')) {
-      startGame(root, state, slots, sets, onStart);
+      void startGame(root, state, slots, sets, onStart);
     }
   });
 
