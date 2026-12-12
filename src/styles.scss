@@ -469,9 +469,13 @@ thead .pl.active-col {
 
   .bonus-progress {
     position: relative;
-    display: block;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
     height: 0.95rem;
     margin-top: 0.14rem;
+    padding-right: 0.25rem;
+    box-sizing: border-box;
     border-radius: 999px;
     background: rgba(255, 255, 255, 0.06);
     overflow: hidden;
@@ -488,8 +492,9 @@ thead .pl.active-col {
 
   .bonus-num {
     position: relative;
+    z-index: 1;
     font-size: 0.62rem;
-    line-height: 0.95rem;
+    line-height: 1;
     letter-spacing: 0.04em;
     color: rgba(243, 233, 214, 0.72);
     text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
