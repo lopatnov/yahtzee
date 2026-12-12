@@ -1,11 +1,13 @@
 {
   "name": "@lopatnov/yahtzee",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "yahtzee game",
   "keywords": [
     "game",
     "yahtzee",
-    "3d"
+    "3d",
+    "threejs",
+    "cannon-es"
   ],
   "homepage": "https://github.com/lopatnov/yahtzee#readme",
   "bugs": {
@@ -23,7 +25,7 @@
     "dev": "vite --port 8000",
     "build": "vite build",
     "preview": "vite preview --port 8000",
-    "serve": "lerp --config server-config.json",
+    "serve": "express-reverse-proxy --config server-config.json",
     "test": "vitest",
     "test:ui": "vitest --ui",
     "test:e2e": "playwright test --project=chromium",
@@ -39,11 +41,21 @@
     "@biomejs/biome": "2.6.10",
     "@playwright/test": "^1.65.2",
     "@types/node": "^26.6.11",
+    "@vitest/ui": "^5.1.2",
     "sass": "^1.109.0",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
   },
   "allowScripts": {
     "@parcel/watcher@2.6.0": true
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "dist"
+  ],
+  "bin": {
+    "yahtzee": "express-reverse-proxy"
   }
 }
