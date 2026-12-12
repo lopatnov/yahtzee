@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#120d09" />
+    <meta
+      name="description"
+      content="An atmospheric 3D dice poker game: 1 to 4 players, humans and AI, 13 rounds."
+    />
+    <link rel="icon" href="data:," />
+    <title>Poker Dice — Yahtzee</title>
+    <style>#linkedin-hud{aspect-ratio:1;border-radius:50%;justify-content:center;align-items:center;width:2.9rem;height:2.9rem;padding:0;text-decoration:none;display:inline-flex}#linkedin-hud svg{width:1.15rem;height:1.15rem;display:block}#linkedin-hud:focus-visible{outline-offset:2px;outline:2px solid #e8c37a}</style>
+    <script type="module" crossorigin src="./assets/index-B8HP1ieU.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-D-hgC52R.css">
+  </head>
+  <body>
+    <div id="stage" class="stage"></div>
+    <canvas id="confetti" class="confetti" aria-hidden="true"></canvas>
+
+    <header id="hud" class="hud hidden">
+      <div class="hud-chips">
+        <div class="chip">
+          <span id="hud-player-label" class="chip-label">Player</span>
+          <span id="hud-player" class="chip-value">—</span>
+        </div>
+        <div class="chip">
+          <span id="hud-round-label" class="chip-label">Round</span>
+          <span id="hud-round" class="chip-value">1 / 13</span>
+        </div>
+        <div class="chip">
+          <span id="hud-rolls-label" class="chip-label">Rolls</span>
+          <span id="hud-rolls" class="chip-value">3</span>
+        </div>
+      </div>
+      <div class="hud-actions">
+        <button id="roll-btn" class="btn btn-roll" type="button">
+          <svg class="cup-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path
+              d="M4.6 8.4h14.8l-1.9 9.9a2.2 2.2 0 0 1-2.16 1.8H8.66a2.2 2.2 0 0 1-2.16-1.8L4.6 8.4Z"
+              fill="currentColor"
+            />
+            <rect x="3.4" y="6.4" width="17.2" height="2.8" rx="1.4" fill="currentColor" />
+            <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+              <rect x="6.4" y="1.6" width="5.2" height="5.2" rx="1.3" transform="rotate(-10 9 4.2)" />
+              <rect x="12.2" y="2.4" width="4.8" height="4.8" rx="1.2" transform="rotate(12 14.6 4.8)" />
+            </g>
+            <g fill="currentColor">
+              <circle cx="7.6" cy="3.2" r="0.72" />
+              <circle cx="10.4" cy="4.6" r="0.72" />
+              <circle cx="13.4" cy="3.9" r="0.68" />
+              <circle cx="15.9" cy="5.3" r="0.68" />
+            </g>
+            <path d="M8 11.2h8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity="0.5" />
+          </svg>
+          <span id="roll-label" class="roll-label">Roll</span>
+        </button>
+        <button
+          id="music-btn"
+          class="btn btn-ghost"
+          type="button"
+          aria-pressed="true"
+          title="Music"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" class="icon-note">
+            <path
+              d="M9 17.5a2.5 2.5 0 1 1-1.6-2.34V6.2l9-1.7v8.6a2.5 2.5 0 1 1-1.6-2.34"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </button>
+        <button
+          id="music-next-btn"
+          class="btn btn-ghost"
+          type="button"
+          title="Next track"
+          aria-label="Next track"
+        >
+          ⏭
+        </button>
+        <button
+          id="mute-btn"
+          class="btn btn-ghost"
+          type="button"
+          aria-pressed="false"
+          title="Sound on"
+        >
+          ♪
+        </button>
+        <button
+          id="help-btn"
+          class="btn btn-ghost btn-help"
+          type="button"
+          title="Scoring rules"
+          aria-label="Scoring rules"
+        >
+          ?
+        </button>
+        <a
+          id="linkedin-hud"
+          class="btn btn-ghost btn-linkedin"
+          href="https://www.linkedin.com/in/lopatnov"
+          target="_blank"
+          rel="noopener noreferrer"
+          title="O.Lopatnov on LinkedIn"
+          aria-label="O.Lopatnov on LinkedIn"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path
+              d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5ZM3 9.5h4v11H3v-11Zm6.5 0h3.83v1.5h.05c.53-.95 1.83-1.95 3.77-1.95 4.03 0 4.78 2.5 4.78 5.75v5.7h-4v-5.05c0-1.2-.02-2.75-1.75-2.75-1.75 0-2.02 1.3-2.02 2.66v5.14h-4v-11Z"
+              fill="currentColor"
+            />
+          </svg>
+        </a>
+      </div>
+    </header>
+
+    <section id="help-panel" class="help-panel hidden" role="dialog" aria-modal="true" aria-labelledby="help-title"></section>
+
+    <aside id="scorecard" class="scorecard hidden">
+      <div id="scoreboard"></div>
+    </aside>
+
+    <div id="banner" class="banner" aria-live="polite"></div>
+
+    <section id="setup" class="setup"></section>
+
+    <div id="final" class="final hidden"></div>
+
+  </body>
+</html>
