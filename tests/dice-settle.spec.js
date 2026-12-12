@@ -347,6 +347,41 @@ test("every loose die settles flat, on the felt, clear of dice and cup", async (
 	expect(violations, violations.join("\n")).toEqual([]);
 });
 
+test("turn reset returns every die to a collision-free row", async ({ page }) => {
+	test.setTimeout(180_000);
+
+	await startGame(page, true);
+	await rollOnce(page);
+
+	const result = await page.evaluate(async () => {
+		const table = window.__yahtzee.table;
+		table.setHeld(0, true);
+		table.setHeld(1, true);
+		await table.resetHeld();
+
+		return {
+			held: table.held,
+			dice: table._dice.map((die) => ({
+				x: die.mesh.position.x,
+				y: die.mesh.position.y,
+				z: die.mesh.position.z,
+				inWorld: die.inWorld,
+				animating: Boolean(die.anim),
+			})),
+		};
+	});
+
+	expect(result.held).toEqual([false, false, false, false, false]);
+	expect(result.dice).toHaveLength(5);
+	for (const [index, die] of result.dice.entries()) {
+		expect(die.x).toBeCloseTo((index - 2) * 1.3, 5);
+		expect(die.y).toBeCloseTo(0.5, 5);
+		expect(die.z).toBeCloseTo(-0.35, 5);
+		expect(die.inWorld).toBe(true);
+		expect(die.animating).toBe(false);
+	}
+});
+
 test("dice stay inside the cup shell below the rim while the cup is shaken", async ({
 	page,
 }) => {

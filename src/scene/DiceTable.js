@@ -1331,19 +1331,58 @@ export class DiceTable {
     return !!this._held[i];
   }
 
-  /** Send every held die back to the table. Resolves when they landed. */
+  /** Return all dice to their spaced rest positions. */
   resetHeld() {
     const pending = [];
     for (let i = 0; i < 5; i++) {
-      if (!this._held[i]) continue;
+      const die = this._dice[i];
+      if (die.cup) continue;
+
+      this._finishAnim(die);
+      this._held[i] = false;
+      die.held = false;
+      this._detachBody(die);
+
+      const target = new THREE.Vector3(this._restX(i), HALF, REST_Z);
+      if (die.mesh.position.distanceToSquared(target) < 1e-6) {
+        this._placeDieOnTable(die);
+        continue;
+      }
+
       pending.push(
         new Promise((resolve) => {
-          this._setHeld(i, false, resolve);
+          this._returnDieToTable(die, i, resolve);
         }),
       );
     }
     if (!pending.length) return Promise.resolve();
     return Promise.all(pending).then(() => undefined);
+  }
+
+  _returnDieToTable(die, index, done) {
+    const val = this._topValue(die.mesh.quaternion);
+    const target = new THREE.Vector3(this._restX(index), HALF, REST_Z);
+    this._animateDie(die, target, this._quatForValue(val), 0.42, 0.95, () => {
+      this._placeDieOnTable(die);
+      if (typeof done === 'function') done();
+    });
+  }
+
+  _placeDieOnTable(die) {
+    const body = die.body;
+    body.position.set(die.mesh.position.x, HALF, die.mesh.position.z);
+    body.quaternion.set(
+      die.mesh.quaternion.x,
+      die.mesh.quaternion.y,
+      die.mesh.quaternion.z,
+      die.mesh.quaternion.w,
+    );
+    body.velocity.setZero();
+    body.angularVelocity.setZero();
+    body.force.setZero();
+    body.torque.setZero();
+    this._attachBody(die);
+    body.sleep();
   }
 
   /**
@@ -1366,33 +1405,18 @@ export class DiceTable {
       if (typeof done === 'function') done();
       return;
     }
-    const val = this._topValue(die.mesh.quaternion);
     this._held[i] = wanted;
     die.held = wanted;
 
     if (wanted) {
+      const val = this._topValue(die.mesh.quaternion);
       const target = new THREE.Vector3(this._slotX(i), TRAY_DIE_Y, TRAY_Z);
       this._animateDie(die, target, this._quatForValue(val), 0.42, 0.95, done);
       this._detachBody(die);
       return;
     }
 
-    const target = new THREE.Vector3(this._restX(i), HALF, REST_Z);
-    this._animateDie(die, target, this._quatForValue(val), 0.42, 0.95, () => {
-      const body = die.body;
-      body.position.set(die.mesh.position.x, HALF, die.mesh.position.z);
-      body.quaternion.set(
-        die.mesh.quaternion.x,
-        die.mesh.quaternion.y,
-        die.mesh.quaternion.z,
-        die.mesh.quaternion.w,
-      );
-      body.velocity.setZero();
-      body.angularVelocity.setZero();
-      this._attachBody(die);
-      body.sleep();
-      if (typeof done === 'function') done();
-    });
+    this._returnDieToTable(die, i, done);
   }
 
   /** Take a die out of the simulation (held dice, dice inside the cup). */
