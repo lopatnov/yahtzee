@@ -46,7 +46,7 @@ function probePort(port) {
 	return new Promise((resolvePort, reject) => {
 		const probe = createServer();
 		probe.once("error", reject);
-		probe.listen(port, "127.0.0.1", () => {
+		probe.listen(port, () => {
 			const address = probe.address();
 			if (!address || typeof address === "string") {
 				probe.close();
