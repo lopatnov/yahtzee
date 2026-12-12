@@ -11,24 +11,25 @@
 
 import { MUSIC_TRACKS, MusicEngine } from './music.js';
 
-const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
 class AudioEngine {
+  ctx = null;
+  master = null;
+  dry = null;
+  reverb = null;
+  noise = null;
+  muted = false;
+  volume = 0.85;
+  _failed = false;
+  _lastHit = 0;
+  _gestureBound = false;
+  /** @type {MusicEngine|null} created once the AudioContext exists */
+  music = null;
+  /** Music starts automatically the first time audio is unlocked. */
+  _musicWanted = false;
+
   constructor() {
-    this.ctx = null;
-    this.master = null;
-    this.dry = null;
-    this.reverb = null;
-    this.noise = null;
-    this.muted = false;
-    this.volume = 0.85;
-    this._failed = false;
-    this._lastHit = 0;
-    this._gestureBound = false;
-    /** @type {MusicEngine|null} created once the AudioContext exists */
-    this.music = null;
-    /** Music starts automatically the first time audio is unlocked. */
-    this._musicWanted = false;
     this._installGestureUnlock();
   }
 
@@ -90,7 +91,8 @@ class AudioEngine {
       this.reverb = reverb;
       this._ensureMusic();
       return ctx;
-    } catch (err) {
+    } catch {
+      // Audio initialization is optional; leave the engine silent on failure.
       this._failed = true;
       return null;
     }

@@ -32,7 +32,7 @@ function spawn(fromTop = false) {
     size: 4 + Math.random() * 7,
     angle: Math.random() * Math.PI * 2,
     spin: (Math.random() - 0.5) * 0.24,
-    color: COLORS[(Math.random() * COLORS.length) | 0],
+    color: COLORS[Math.trunc(Math.random() * COLORS.length)],
     life: 1,
     wobble: Math.random() * Math.PI * 2,
   };

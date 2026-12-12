@@ -110,9 +110,16 @@ function diceSetName(set) {
   return dict[key] || STRINGS.en?.[key] || set.name || '';
 }
 
-/** @param {string} value */
+/** @param {unknown} value */
 function escapeHtml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (ch) => {
+  const text =
+    value === null ||
+    value === undefined ||
+    typeof value === 'object' ||
+    typeof value === 'function'
+      ? ''
+      : String(value);
+  return text.replace(/[&<>"']/g, (ch) => {
     switch (ch) {
       case '&':
         return '&amp;';
@@ -158,6 +165,88 @@ function isDefaultName(slot, index) {
   const name = (slot.name || '').trim();
   if (!name) return true;
   return allDefaultNames(index).includes(name);
+}
+
+/** @param {number} count @param {number} selected */
+function countButtonHtml(count, selected) {
+  return `<button type="button" class="count-btn ${selected === count ? 'on' : ''}" data-count="${count}">${count}</button>`;
+}
+
+/** @param {string} code */
+function languageButtonHtml(code) {
+  return `<button type="button" class="lang-btn ${code === getLocale() ? 'on' : ''}" data-lang="${code}">${escapeHtml(t(`lang.${code}`))}</button>`;
+}
+
+/** @param {HTMLElement} button @param {{count:number}} state @param {() => void} paint */
+function selectPlayerCount(button, state, paint) {
+  const next = Number(button.dataset.count);
+  if (!(next >= 1 && next <= 4) || next === state.count) return;
+  state.count = next;
+  paint();
+}
+
+/**
+ * @param {HTMLElement} button
+ * @param {{name:string,isBot:boolean,diceSet:number}[]} slots
+ * @param {() => void} paint
+ */
+function selectLanguage(button, slots, paint) {
+  const code = button.dataset.lang;
+  if (!code || code === getLocale()) return;
+  setLocale(code);
+  slots.forEach((slot, index) => {
+    if (isDefaultName(slot, index)) slot.name = defaultNameFor(slot, index);
+  });
+  paint();
+  applyDocumentStrings();
+}
+
+/**
+ * @param {HTMLElement} button
+ * @param {{name:string,isBot:boolean,diceSet:number}[]} slots
+ * @param {() => void} paint
+ */
+function selectPlayerMode(button, slots, paint) {
+  const index = Number(button.dataset.slot);
+  const slot = slots[index];
+  if (!slot) return;
+  const wantBot = button.dataset.mode === 'bot';
+  if (slot.isBot === wantBot) return;
+  const wasDefault = isDefaultName(slot, index);
+  slot.isBot = wantBot;
+  if (wasDefault || !slot.name) slot.name = defaultNameFor(slot, index);
+  paint();
+}
+
+/**
+ * @param {HTMLElement} button
+ * @param {{name:string,isBot:boolean,diceSet:number}[]} slots
+ * @param {() => void} paint
+ */
+function selectDiceSet(button, slots, paint) {
+  const index = Number(button.dataset.slot);
+  const setIndex = Number(button.dataset.set);
+  const slot = slots[index];
+  if (!slot || slot.diceSet === setIndex) return;
+  slot.diceSet = setIndex;
+  paint();
+}
+
+/**
+ * @param {HTMLElement} root
+ * @param {{count:number}} state
+ * @param {{name:string,isBot:boolean,diceSet:number}[]} slots
+ * @param {{id:string,name?:string}[]} sets
+ * @param {(payload:{players:{name:string,isBot:boolean,diceSet:number}[]})=>void} [onStart]
+ */
+function startGame(root, state, slots, sets, onStart) {
+  const players = slots.slice(0, state.count).map((slot, index) => ({
+    name: (slot.name || '').trim() || defaultNameFor(slot, index),
+    isBot: !!slot.isBot,
+    diceSet: slot.diceSet % sets.length,
+  }));
+  root.classList.add('leaving');
+  onStart?.({ players });
 }
 
 /**
@@ -223,21 +312,14 @@ export function renderSetup(root, { onStart } = {}) {
         <div class="setup-block">
           <span class="block-label">${escapeHtml(t('setup.playerCount'))}</span>
           <div class="count-row" id="player-count">
-            ${[1, 2, 3, 4]
-              .map(
-                (n) => `<button type="button" class="count-btn ${state.count === n ? 'on' : ''}" data-count="${n}">${n}</button>`,
-              )
-              .join('')}
+            ${[1, 2, 3, 4].map((n) => countButtonHtml(n, state.count)).join('')}
           </div>
         </div>
 
         <div class="setup-block">
           <span class="block-label">${escapeHtml(t('lang.label'))}</span>
           <div class="lang-row" id="lang-switch" role="group" aria-label="${escapeHtml(t('lang.label'))}">
-            ${LOCALES.map(
-              (code) =>
-                `<button type="button" class="lang-btn ${code === getLocale() ? 'on' : ''}" data-lang="${code}">${escapeHtml(t(`lang.${code}`))}</button>`,
-            ).join('')}
+            ${LOCALES.map(languageButtonHtml).join('')}
           </div>
         </div>
 
@@ -270,70 +352,37 @@ export function renderSetup(root, { onStart } = {}) {
 
     const countBtn = target.closest('.count-btn');
     if (countBtn) {
-      const next = Number(countBtn.dataset.count);
-      if (next >= 1 && next <= 4 && next !== state.count) {
-        state.count = next;
-        paint();
-      }
+      selectPlayerCount(countBtn, state, paint);
       return;
     }
 
     const langBtn = target.closest('.lang-btn');
     if (langBtn) {
-      const code = langBtn.dataset.lang;
-      if (!code || code === getLocale()) return;
-      setLocale(code);
-      // Unedited slot names follow the new language; typed names are kept.
-      slots.forEach((slot, index) => {
-        if (isDefaultName(slot, index)) slot.name = defaultNameFor(slot, index);
-      });
-      paint();
-      applyDocumentStrings();
+      selectLanguage(langBtn, slots, paint);
       return;
     }
 
     const modeBtn = target.closest('.mode-btn');
     if (modeBtn) {
-      const index = Number(modeBtn.dataset.slot);
-      const slot = slots[index];
-      if (!slot) return;
-      const wantBot = modeBtn.dataset.mode === 'bot';
-      if (slot.isBot !== wantBot) {
-        const wasDefault = isDefaultName(slot, index);
-        slot.isBot = wantBot;
-        if (wasDefault || !slot.name) slot.name = defaultNameFor(slot, index);
-        paint();
-      }
+      selectPlayerMode(modeBtn, slots, paint);
       return;
     }
 
     const matBtn = target.closest('.mat-btn');
     if (matBtn) {
-      const index = Number(matBtn.dataset.slot);
-      const setIndex = Number(matBtn.dataset.set);
-      const slot = slots[index];
-      if (!slot) return;
-      if (slot.diceSet !== setIndex) {
-        slot.diceSet = setIndex;
-        paint();
-      }
+      selectDiceSet(matBtn, slots, paint);
       return;
     }
 
     if (target.closest('#start-btn')) {
-      const players = slots.slice(0, state.count).map((slot, index) => ({
-        name: (slot.name || '').trim() || defaultNameFor(slot, index),
-        isBot: !!slot.isBot,
-        diceSet: slot.diceSet % sets.length,
-      }));
-      root.classList.add('leaving');
-      onStart?.({ players });
+      startGame(root, state, slots, sets, onStart);
     }
   });
 
   root.addEventListener('input', (event) => {
     const input = /** @type {HTMLInputElement} */ (event.target);
-    if (!input || !input.classList?.contains('slot-name')) return;
+    if (!input) return;
+    if (!input.classList.contains('slot-name')) return;
     const index = Number(input.dataset.slot);
     if (slots[index]) slots[index].name = input.value;
   });

@@ -1,13 +1,17 @@
 {
   "name": "@lopatnov/yahtzee",
-  "version": "0.1.0",
-  "description": "yahtzee game",
+  "version": "1.0.0",
+  "description": "An atmospheric 3D Yahtzee game you can play in your browser.",
   "keywords": [
-    "game",
     "yahtzee",
-    "3d"
+    "dice",
+    "dice-game",
+    "browser-game",
+    "3d",
+    "three.js",
+    "cannon-es"
   ],
-  "homepage": "https://github.com/lopatnov/yahtzee#readme",
+  "homepage": "https://lopatnov.github.io/yahtzee/",
   "bugs": {
     "url": "https://github.com/lopatnov/yahtzee/issues"
   },
@@ -18,12 +22,15 @@
   "license": "Apache-2.0",
   "author": "lopatnov",
   "type": "module",
-  "main": "src/index.js",
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "scripts": {
     "dev": "vite --port 8000",
     "build": "vite build",
+    "prepack": "npm run build",
     "preview": "vite preview --port 8000",
-    "serve": "lerp --config server-config.json",
+    "serve": "express-reverse-proxy --config server-config.json",
     "test": "vitest",
     "test:ui": "vitest --ui",
     "test:e2e": "playwright test --project=chromium",
@@ -31,19 +38,30 @@
     "test:report": "playwright show-report"
   },
   "dependencies": {
-    "@lopatnov/express-reverse-proxy": "^5.4.1",
-    "cannon-es": "^0.20.0",
-    "three": "^0.187.0"
+    "@lopatnov/express-reverse-proxy": "^5.4.1"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
     "@playwright/test": "^1.65.2",
     "@types/node": "^26.6.11",
+    "@vitest/ui": "^5.1.2",
+    "cannon-es": "^0.20.0",
     "sass": "^1.109.0",
+    "three": "^0.187.0",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
   },
   "allowScripts": {
     "@parcel/watcher@2.6.0": true
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "bin/",
+    "dist/"
+  ],
+  "bin": {
+    "yahtzee": "./bin/yahtzee.js"
   }
 }

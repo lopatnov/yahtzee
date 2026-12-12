@@ -26,9 +26,9 @@ import { STRINGS, getLocale, t } from '../i18n.js';
 
 const ROUNDS = 13;
 
-/** @param {unknown} value */
+/** @param {string|null|undefined} value */
 function escapeHtml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (ch) => {
+  return (value ?? '').replace(/[&<>"']/g, (ch) => {
     switch (ch) {
       case '&':
         return '&amp;';
@@ -133,14 +133,16 @@ export class Game {
 
     this.onKeyDown = (event) => {
       if (event.code !== 'Space' && event.key !== ' ') return;
-      const tag = (event.target && event.target.tagName) || '';
+      const tag = event.target?.tagName || '';
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (document.body.classList.contains('help-open')) return;
       event.preventDefault();
-      this.humanRoll();
+      this.humanRoll().catch((error) => console.warn('[yahtzee] human roll failed', error));
     };
     document.addEventListener('keydown', this.onKeyDown);
-    this.el.rollBtn?.addEventListener('click', () => this.humanRoll());
+    this.el.rollBtn?.addEventListener('click', () =>
+      this.humanRoll().catch((error) => console.warn('[yahtzee] human roll failed', error)),
+    );
     this.el.muteBtn?.addEventListener('click', () => this.toggleMute());
 
     this.render();
@@ -306,7 +308,7 @@ export class Game {
     if (playerIndex !== this.currentPlayer) return;
     const player = this.current;
     if (!player || player.isBot) return;
-    if (!this.dice || this.dice.length !== 5) return;
+    if (this.dice?.length !== 5) return;
     if (player.card[catId] !== null && player.card[catId] !== undefined) return;
     await this.commit(catId, false);
   }
@@ -364,7 +366,7 @@ export class Game {
   /** AI turn: three real throws on the table, then a category. */
   async runBot() {
     const bot = this.current;
-    if (!bot || !bot.isBot || this.phase !== 'playing') return;
+    if (!bot?.isBot || this.phase !== 'playing') return;
 
     this.busy = true;
     try {
@@ -376,27 +378,7 @@ export class Game {
       this.rollsLeft = 2;
       this.afterRoll();
 
-      let guard = 0;
-      while (this.phase === 'playing' && this.rollsLeft > 0 && guard < 3) {
-        guard += 1;
-        const player = this.current;
-        const dice = this.dice || [];
-        const hold = chooseHold(dice, player.card, this.rollsLeft);
-        if (!hold || hold.every(Boolean)) break;
-
-        hold.forEach((want, index) => {
-          try {
-            this.table.setHeld(index, !!want);
-          } catch (error) {
-            console.warn('[yahtzee] setHeld failed', error);
-          }
-        });
-        await this.pause(420);
-
-        this.dice = await this.rollDice();
-        this.rollsLeft = Math.max(0, this.rollsLeft - 1);
-        this.afterRoll();
-      }
+      if (await this.rollBotAgain()) await this.rollBotAgain();
 
       if (this.phase !== 'playing') return;
       await this.pause(500);
@@ -411,6 +393,28 @@ export class Game {
     } finally {
       this.busy = false;
     }
+  }
+
+  /** Perform one bot reroll when the current dice are worth improving. */
+  async rollBotAgain() {
+    if (this.phase !== 'playing' || this.rollsLeft <= 0) return false;
+    const player = this.current;
+    const hold = chooseHold(this.dice || [], player.card, this.rollsLeft);
+    if (!hold || hold.every(Boolean)) return false;
+
+    hold.forEach((want, index) => {
+      try {
+        this.table.setHeld(index, !!want);
+      } catch (error) {
+        console.warn('[yahtzee] setHeld failed', error);
+      }
+    });
+    await this.pause(420);
+
+    this.dice = await this.rollDice();
+    this.rollsLeft = Math.max(0, this.rollsLeft - 1);
+    this.afterRoll();
+    return true;
   }
 
   /** Show the "next player" banner. @param {string} text @param {number} ms */
@@ -453,7 +457,9 @@ export class Game {
     this.updateMusicButton();
     if (this.el.banner) {
       const name = trackLabel(id, this.audio.musicTrackName);
-      this.showBanner(t('music.nowPlaying', { name }), 1200);
+      this.showBanner(t('music.nowPlaying', { name }), 1200).catch((error) =>
+        console.warn('[yahtzee] music banner failed', error),
+      );
     }
   }
 
@@ -480,14 +486,29 @@ export class Game {
     const player = this.current;
 
     this.applyChromeLabels();
+    this.renderPlayer(player);
+    this.renderRollButton(player);
 
+    this.scoreboard.render({
+      players: this.players,
+      currentIndex: this.currentPlayer,
+      dice: this.dice,
+      interactive: !!(player && !player.isBot) && this.phase === 'playing',
+    });
+  }
+
+  /** @param {any} player */
+  renderPlayer(player) {
     if (this.el.player) {
       const suffix = player?.isBot ? t('hud.aiSuffix') : '';
       this.el.player.textContent = player ? `${player.name}${suffix}` : '—';
     }
     if (this.el.round) this.el.round.textContent = `${this.round} / ${ROUNDS}`;
     if (this.el.rolls) this.el.rolls.textContent = String(this.rollsLeft);
+  }
 
+  /** @param {any} player */
+  renderRollButton(player) {
     if (this.el.rollBtn) {
       const canRoll =
         this.phase === 'playing' && !!player && !player.isBot && this.rollsLeft > 0 && !this.busy;
@@ -499,13 +520,6 @@ export class Game {
       else label = t('roll.chooseCell');
       this.setRollLabel(label);
     }
-
-    this.scoreboard.render({
-      players: this.players,
-      currentIndex: this.currentPlayer,
-      dice: this.dice,
-      interactive: !!(player && !player.isBot) && this.phase === 'playing',
-    });
   }
 
   /**

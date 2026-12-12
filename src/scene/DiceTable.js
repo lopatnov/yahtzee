@@ -107,7 +107,11 @@ const FIXED_STEP = 1 / 120;
 // the rim — standing on an edge, with no value on top.
 const FLAT_DOT = 0.999;
 
-const clamp = (v, min, max) => (v < min ? min : v > max ? max : v);
+const clamp = (v, min, max) => {
+  if (v < min) return min;
+  if (v > max) return max;
+  return v;
+};
 const rand = (min, max) => min + Math.random() * (max - min);
 const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
@@ -624,7 +628,7 @@ export class DiceTable {
   }
 
   _materialsFor(setIndex, dieIndex) {
-    const key = setIndex | 0;
+    const key = Math.trunc(setIndex);
     let perDie = this._materials.get(key);
     if (!perDie) {
       perDie = [];
@@ -1052,7 +1056,7 @@ export class DiceTable {
       // Ensure ≥ 1.4 units from cup rest position
       const dx = p.x - cup.rest.x;
       const dz = p.z - cup.rest.z;
-      const distFromCup = Math.sqrt(dx * dx + dz * dz);
+      const distFromCup = Math.hypot(dx, dz);
       if (distFromCup < 1.4) {
         const pushAngle = Math.atan2(dz, dx);
         p.x += Math.cos(pushAngle) * (1.4 - distFromCup + 0.2);
@@ -1508,7 +1512,7 @@ export class DiceTable {
     this._feltMat?.dispose();
     this._woodMat?.map?.dispose();
     this.renderer?.dispose();
-    if (canvas && canvas.parentNode) canvas.parentNode.removeChild(canvas);
+    canvas?.remove();
   }
 
   /* ---------------------------------------------------------------- */
@@ -1673,7 +1677,8 @@ export class DiceTable {
     // the frame rate, so let one frame advance more simulation time.
     const fast = this.timeScale > 1.5;
     const maxSteps = fast ? 48 : 12;
-    this._acc = Math.min(this._acc + scaled, fast ? 0.44 : 0.25);
+    const maxAccumulator = fast ? 0.44 : 0.25;
+    this._acc = Math.min(this._acc + scaled, maxAccumulator);
     let steps = 0;
     while (this._acc >= FIXED_STEP && steps < maxSteps) {
       this.world.step(FIXED_STEP);
@@ -1690,41 +1695,11 @@ export class DiceTable {
     if (this._cupBusy) return; // dice are still in the shaker
     this._rollTime += simDt;
 
-    // Hard containment guard: a loose die may never leave the field, and may
-    // never sink through the felt. Clamp it back before anything else runs.
-    const boundX = FELT_W / 2 - 0.7;
-    const boundZ = FELT_D / 2 - 0.7;
-    for (let i = 0; i < 5; i++) {
-      if (this._held[i]) continue;
-      const die = this._dice[i];
-      if (die.cup || die.inWorld === false) continue;
-      const body = die.body;
-      if (body.position.x > boundX || body.position.x < -boundX) {
-        body.position.x = clamp(body.position.x, -boundX, boundX);
-        body.velocity.x *= -0.35;
-      }
-      if (body.position.z > boundZ || body.position.z < -boundZ) {
-        body.position.z = clamp(body.position.z, -boundZ, boundZ);
-        body.velocity.z *= -0.35;
-      }
-      if (body.position.y < 0.4) {
-        body.position.y = HALF;
-        if (body.velocity.y < 0) body.velocity.y = 0;
-      }
-    }
+    this._containLooseDice();
 
     if (this._fixes.length) return; // waiting for the anti-stuck snap
 
-    let moving = false;
-    for (let i = 0; i < 5; i++) {
-      if (this._held[i] || this._dice[i].cup) continue;
-      const body = this._dice[i].body;
-      if (body.velocity.lengthSquared() > 0.05 || body.angularVelocity.lengthSquared() > 0.22) {
-        moving = true;
-        break;
-      }
-    }
-    if (moving) this._stillTime = 0;
+    if (this._hasMovingLooseDice()) this._stillTime = 0;
     else this._stillTime += simDt;
 
     if (!this._fixStarted && this._rollTime > 3.5) {
@@ -1749,6 +1724,42 @@ export class DiceTable {
     }
   }
 
+  _containLooseDice() {
+    // Hard containment guard: a loose die may never leave the field, and may
+    // never sink through the felt.
+    const boundX = FELT_W / 2 - 0.7;
+    const boundZ = FELT_D / 2 - 0.7;
+    for (let i = 0; i < 5; i++) {
+      if (this._held[i]) continue;
+      const die = this._dice[i];
+      if (die.cup || die.inWorld === false) continue;
+      const body = die.body;
+      if (body.position.x > boundX || body.position.x < -boundX) {
+        body.position.x = clamp(body.position.x, -boundX, boundX);
+        body.velocity.x *= -0.35;
+      }
+      if (body.position.z > boundZ || body.position.z < -boundZ) {
+        body.position.z = clamp(body.position.z, -boundZ, boundZ);
+        body.velocity.z *= -0.35;
+      }
+      if (body.position.y < 0.4) {
+        body.position.y = HALF;
+        if (body.velocity.y < 0) body.velocity.y = 0;
+      }
+    }
+  }
+
+  _hasMovingLooseDice() {
+    for (let i = 0; i < 5; i++) {
+      if (this._held[i] || this._dice[i].cup) continue;
+      const body = this._dice[i].body;
+      if (body.velocity.lengthSquared() > 0.05 || body.angularVelocity.lengthSquared() > 0.22) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /**
    * Anti-stuck pass: every loose die is laid FLAT on the felt, resolved out of
    * its neighbours in XZ (a die leaning on another ends up standing on its edge,
@@ -1756,6 +1767,19 @@ export class DiceTable {
    * circle. The resolved positions become the start of the 0.32 s snap tween.
    */
   _beginFixes() {
+    const ids = this._getFixIds();
+    if (!ids.length) {
+      this._finishRoll();
+      return;
+    }
+
+    const px = ids.map((i) => this._dice[i].body.position.x);
+    const pz = ids.map((i) => this._dice[i].body.position.z);
+    this._resolveFixPositions(ids, px, pz);
+    this._buildFixTweens(ids, px, pz);
+  }
+
+  _getFixIds() {
     const ids = [];
     for (let i = 0; i < 5; i++) {
       if (this._held[i]) continue;
@@ -1763,17 +1787,10 @@ export class DiceTable {
       if (die.cup || die.inWorld === false) continue;
       ids.push(i);
     }
-    if (!ids.length) {
-      this._finishRoll();
-      return;
-    }
+    return ids;
+  }
 
-    // 1) candidate XZ positions, in the order the dice are drawn
-    const px = ids.map((i) => this._dice[i].body.position.x);
-    const pz = ids.map((i) => this._dice[i].body.position.z);
-
-    // 2) pairwise separation in XZ: two unit dice must be ≥ 1.0 apart on at
-    // least one axis, otherwise push them apart on the axis with the smaller gap
+  _resolveFixPositions(ids, px, pz) {
     for (let pass = 0; pass < 8; pass += 1) {
       let moved = false;
       for (let a = 0; a < ids.length; a += 1) {
@@ -1783,7 +1800,7 @@ export class DiceTable {
           const adx = Math.abs(dx);
           const adz = Math.abs(dz);
           if (adx >= 0.99 || adz >= 0.99) continue;
-          const push = (1.0 - (adx < adz ? adx : adz)) / 2 + 0.005;
+          const push = (1.0 - Math.min(adx, adz)) / 2 + 0.005;
           if (adx < adz) {
             const s = (dx < 0 ? -1 : 1) * push;
             px[a] -= s;
@@ -1799,7 +1816,6 @@ export class DiceTable {
       if (!moved) break;
     }
 
-    // 3) keep every die on the felt and away from the cup's resting spot
     const boundX = FELT_W / 2 - 0.7;
     const boundZ = FELT_D / 2 - 0.7;
     for (let k = 0; k < ids.length; k += 1) {
@@ -1814,8 +1830,9 @@ export class DiceTable {
         pz[k] = clamp(CUP_REST.z + Math.sin(angle) * 1.35, -boundZ, boundZ);
       }
     }
+  }
 
-    // 4) build the tweens: lay every die flat (toY = HALF, no stacking)
+  _buildFixTweens(ids, px, pz) {
     for (let k = 0; k < ids.length; k += 1) {
       const die = this._dice[ids[k]];
       const body = die.body;
@@ -2005,29 +2022,7 @@ export class DiceTable {
 
   /** Update cup hover state (cursor + emissive highlight). */
   _updateHover() {
-    // First check cup hover
-    let cupHovered = false;
-    if (this._interactive && this._pointerInside && this._cup && !this._rolling) {
-      const canvas = this.renderer.domElement;
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width && rect.height) {
-        const ndc = new THREE.Vector2(
-          ((this._pointer.x / 2 + 0.5) * rect.width + rect.left - rect.left) / rect.width * 2 - 1,
-          (-this._pointer.y / 2 + 0.5) * -2 + 1,
-        );
-        // Reconstruct NDC from stored pointer
-        const px = ((this._pointer.x + 1) / 2) * rect.width;
-        const py = ((1 - this._pointer.y) / 2) * rect.height;
-        const ndc2 = new THREE.Vector2(
-          ((px - rect.left) / rect.width) * 2 - 1,
-          -((py - rect.top) / rect.height) * 2 + 1,
-        );
-        this.camera.updateMatrixWorld();
-        this._raycaster.setFromCamera(ndc2, this.camera);
-        const hits = this._raycaster.intersectObject(this._cup.group, true);
-        cupHovered = hits.length > 0;
-      }
-    }
+    const cupHovered = this._isCupHovered();
 
     if (cupHovered !== this._cupHovered) {
       this._cupHovered = cupHovered;
@@ -2040,21 +2035,44 @@ export class DiceTable {
       }
     }
 
-    // Then check die hover (only if not hovering cup)
-    if (!cupHovered) {
-      if (!this._interactive || !this._pointerInside) {
-        if (this._hover !== -1) this._setHover(-1);
-        return;
-      }
-      this._raycaster.setFromCamera(this._pointer, this.camera);
-      const meshes = this._dice.filter((d) => !d.cup).map((d) => d.mesh);
-      const hits = this._raycaster.intersectObjects(meshes, false);
-      const index = hits.length ? hits[0].object.userData.dieIndex : -1;
-      this._setHover(index);
-    } else {
-      // When hovering cup, clear die hover
-      if (this._hover !== -1) this._setHover(-1);
+    this._updateDieHover(cupHovered);
+  }
+
+  _isCupHovered() {
+    if (!this._interactive || !this._pointerInside || !this._cup || this._rolling) return false;
+    const canvas = this.renderer.domElement;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return false;
+
+    const px = ((this._pointer.x + 1) / 2) * rect.width;
+    const py = ((1 - this._pointer.y) / 2) * rect.height;
+    const ndc = new THREE.Vector2(
+      ((px - rect.left) / rect.width) * 2 - 1,
+      -((py - rect.top) / rect.height) * 2 + 1,
+    );
+    this.camera.updateMatrixWorld();
+    this._raycaster.setFromCamera(ndc, this.camera);
+    return this._raycaster.intersectObject(this._cup.group, true).length > 0;
+  }
+
+  _updateDieHover(cupHovered) {
+    if (cupHovered) {
+      this._clearDieHover();
+      return;
     }
+    if (!this._interactive || !this._pointerInside) {
+      this._clearDieHover();
+      return;
+    }
+    this._raycaster.setFromCamera(this._pointer, this.camera);
+    const meshes = this._dice.filter((d) => !d.cup).map((d) => d.mesh);
+    const hits = this._raycaster.intersectObjects(meshes, false);
+    const index = hits.length ? hits[0].object.userData.dieIndex : -1;
+    this._setHover(index);
+  }
+
+  _clearDieHover() {
+    if (this._hover !== -1) this._setHover(-1);
   }
 
   _setHover(index) {
@@ -2104,7 +2122,7 @@ export class DiceTable {
       for (const mat of mats) {
         if (!mat) continue;
         const base = mat.userData.baseEmissiveIntensity ?? 0.3;
-        if (held) {
+        if (held || (!highlighted && !hovered)) {
           mat.emissive.copy(mat.userData.baseEmissive || WHITE);
           mat.emissiveIntensity = base;
         } else if (highlighted) {
@@ -2113,9 +2131,6 @@ export class DiceTable {
         } else if (hovered) {
           mat.emissive.copy(WHITE);
           mat.emissiveIntensity = base + 0.18;
-        } else {
-          mat.emissive.copy(mat.userData.baseEmissive || WHITE);
-          mat.emissiveIntensity = base;
         }
       }
     }

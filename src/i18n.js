@@ -384,7 +384,12 @@ function normalize(code) {
  * @returns {string|null}
  */
 function fromNavigator(languages) {
-  const list = Array.isArray(languages) ? languages : typeof languages === 'string' ? [languages] : [];
+  let list = [];
+  if (Array.isArray(languages)) {
+    list = languages;
+  } else if (typeof languages === 'string') {
+    list = [languages];
+  }
   for (const code of list) {
     const hit = normalize(code);
     if (hit) return hit;
@@ -516,7 +521,15 @@ export function t(key, vars) {
 
   return template.replace(/\{(\w+)\}/g, (match, token) => {
     const value = vars[token];
-    return value === undefined || value === null ? match : String(value);
+    if (
+      value === undefined ||
+      value === null ||
+      typeof value === 'object' ||
+      typeof value === 'function'
+    ) {
+      return match;
+    }
+    return String(value);
   });
 }
 

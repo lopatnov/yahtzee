@@ -154,12 +154,22 @@ function longestRun(dice) {
 
 /** @param {Record<string, number|null>} card */
 function openIds(card) {
-  return IDS.filter((id) => card == null || card[id] === null || card[id] === undefined);
+  return IDS.filter((id) => card?.[id] === null || card?.[id] === undefined);
 }
 
 /* ------------------------------------------------------------------ */
 /* scoring                                                             */
 /* ------------------------------------------------------------------ */
+
+function isFullHouse(counts) {
+  const values = Object.values(counts).filter((n) => n > 0).sort((a, b) => a - b);
+  return values.length === 2 && values[0] === 2 && values[1] === 3;
+}
+
+function hasRun(dice, runs) {
+  const present = new Set(dice);
+  return runs.some((run) => run.every((value) => present.has(value)));
+}
 
 /**
  * Score for one category given five dice. Never throws; defensive on shape.
@@ -181,21 +191,13 @@ export function scoreCategory(id, dice) {
       return repeatedFace(dice, 3) ? sum : 0;
     case 'fourKind':
       return repeatedFace(dice, 4) ? sum : 0;
-    case 'fullHouse': {
-      // exactly a 3+2 split; five of a kind does NOT count.
-      const values = Object.values(counts).filter((n) => n > 0).sort((a, b) => a - b);
-      return values.length === 2 && values[0] === 2 && values[1] === 3 ? 25 : 0;
-    }
-    case 'smallStraight': {
-      const present = new Set(dice);
-      const hit = SMALL_RUNS.some((run) => run.every((v) => present.has(v)));
-      return hit ? 30 : 0;
-    }
-    case 'largeStraight': {
-      const present = new Set(dice);
-      const hit = LARGE_RUNS.some((run) => run.every((v) => present.has(v)));
-      return hit ? 40 : 0;
-    }
+    case 'fullHouse':
+      // Exactly a 3+2 split; five of a kind does NOT count.
+      return isFullHouse(counts) ? 25 : 0;
+    case 'smallStraight':
+      return hasRun(dice, SMALL_RUNS) ? 30 : 0;
+    case 'largeStraight':
+      return hasRun(dice, LARGE_RUNS) ? 40 : 0;
     case 'yahtzee':
       return repeatedFace(dice, 5) ? 50 : 0;
     case 'chance':
@@ -226,47 +228,51 @@ export function usedDiceIndices(id, dice) {
   if (!Array.isArray(dice) || dice.length === 0) return [];
 
   if (UPPER_FACE[id]) {
-    const face = UPPER_FACE[id];
-    const out = [];
-    dice.forEach((d, i) => {
-      if (d === face) out.push(i);
-    });
-    return out;
+    return indicesOfFace(dice, UPPER_FACE[id]);
   }
 
   switch (id) {
     case 'threeKind':
-    case 'fourKind': {
-      const need = id === 'threeKind' ? 3 : 4;
-      const face = repeatedFace(dice, need);
-      if (!face) return [];
-      const out = [];
-      dice.forEach((d, i) => {
-        if (d === face) out.push(i);
-      });
-      return out;
-    }
-    case 'fullHouse': {
-      if (scoreCategory('fullHouse', dice) === 0) return [];
-      return dice.map((_, i) => i);
-    }
-    case 'smallStraight': {
-      for (const run of SMALL_RUNS) {
-        const idx = runIndices(dice, run);
-        if (idx.length === 4) return idx;
-      }
-      return [];
-    }
+    case 'fourKind':
+      return indicesOfRepeatedFace(dice, id === 'threeKind' ? 3 : 4);
+    case 'fullHouse':
+      return scoreCategory('fullHouse', dice) ? allDiceIndices(dice) : [];
+    case 'smallStraight':
+      return indicesForSmallStraight(dice);
     case 'largeStraight':
     case 'yahtzee': {
-      if (scoreCategory(id, dice) === 0) return [];
-      return dice.map((_, i) => i);
+      return scoreCategory(id, dice) ? allDiceIndices(dice) : [];
     }
     case 'chance':
-      return dice.map((_, i) => i);
+      return allDiceIndices(dice);
     default:
       return [];
   }
+}
+
+function indicesOfFace(dice, face) {
+  const indices = [];
+  dice.forEach((value, index) => {
+    if (value === face) indices.push(index);
+  });
+  return indices;
+}
+
+function indicesOfRepeatedFace(dice, need) {
+  const face = repeatedFace(dice, need);
+  return face ? indicesOfFace(dice, face) : [];
+}
+
+function allDiceIndices(dice) {
+  return dice.map((_, index) => index);
+}
+
+function indicesForSmallStraight(dice) {
+  for (const run of SMALL_RUNS) {
+    const indices = runIndices(dice, run);
+    if (indices.length === 4) return indices;
+  }
+  return [];
 }
 
 /* ------------------------------------------------------------------ */
@@ -334,6 +340,42 @@ export function isCardComplete(card) {
 /* AI                                                                  */
 /* ------------------------------------------------------------------ */
 
+function hasMaximumOpenCategory(dice, open) {
+  const maximums = { yahtzee: 50, largeStraight: 40, fullHouse: 25 };
+  return Object.entries(maximums).some(
+    ([id, maximum]) => open.has(id) && scoreCategory(id, dice) === maximum,
+  );
+}
+
+function chooseStraightHold(dice, straightOpen, minLength, exactLength = false) {
+  if (!straightOpen) return null;
+  const run = longestRun(dice);
+  if (exactLength ? run.length !== minLength : run.length < minLength) return null;
+  const indices = runIndices(dice, run);
+  if (indices.length < minLength) return null;
+
+  const hold = new Array(dice.length).fill(false);
+  for (const index of indices.slice(0, minLength)) hold[index] = true;
+  return hold;
+}
+
+function bestRepeatedFace(dice, has) {
+  const counts = faceCounts(dice);
+  let bestFace = 0;
+  let bestScore = -1;
+  for (let face = 6; face >= 1; face -= 1) {
+    const count = counts[face];
+    if (!count) continue;
+    const upperId = Object.keys(UPPER_FACE).find((id) => UPPER_FACE[id] === face);
+    const value = count + (has(upperId) ? 0.5 : 0) + face * 0.01;
+    if (value > bestScore) {
+      bestScore = value;
+      bestFace = face;
+    }
+  }
+  return { face: bestFace, counts };
+}
+
 /**
  * Which dice the bot keeps before the next reroll.
  * @param {number[]} dice
@@ -345,69 +387,31 @@ export function chooseHold(dice, card, rollsLeft) {
   const n = Array.isArray(dice) ? dice.length : 0;
   const hold = new Array(n).fill(false);
   if (n === 0) return hold;
-  if (!(rollsLeft > 0)) return new Array(n).fill(true);
+  if (rollsLeft <= 0) return new Array(n).fill(true);
 
   const open = new Set(openIds(card));
   const has = (id) => open.has(id);
 
   // Already at the maximum of a still-open category → stop rolling.
-  if (has('yahtzee') && scoreCategory('yahtzee', dice) === 50) {
-    return new Array(n).fill(true);
-  }
-  if (has('largeStraight') && scoreCategory('largeStraight', dice) === 40) {
-    return new Array(n).fill(true);
-  }
-  if (has('fullHouse') && scoreCategory('fullHouse', dice) === 25) {
-    return new Array(n).fill(true);
-  }
+  if (hasMaximumOpenCategory(dice, open)) return new Array(n).fill(true);
 
   const straightOpen = has('smallStraight') || has('largeStraight');
 
   // Chasing straights: keep the longest consecutive run of distinct faces.
-  if (straightOpen) {
-    const run = longestRun(dice);
-    if (run.length >= 4) {
-      const idx = runIndices(dice, run);
-      if (idx.length >= 4) {
-        const keep = idx.slice(0, 4);
-        for (const i of keep) hold[i] = true;
-        return hold;
-      }
-    }
-  }
+  const straightHold = chooseStraightHold(dice, straightOpen, 4);
+  if (straightHold) return straightHold;
 
   // Otherwise keep the most repeated face (prefer an open upper category,
   // then a higher face on ties).
-  const counts = faceCounts(dice);
-  let bestFace = 0;
-  let bestScore = -1;
-  for (let face = 6; face >= 1; face -= 1) {
-    const count = counts[face];
-    if (!count) continue;
-    const upperId = Object.keys(UPPER_FACE).find((k) => UPPER_FACE[k] === face);
-    const bonus = has(upperId) ? 0.5 : 0;
-    const value = count + bonus + face * 0.01;
-    if (value > bestScore) {
-      bestScore = value;
-      bestFace = face;
-    }
-  }
+  const { face: bestFace, counts } = bestRepeatedFace(dice, has);
 
   if (bestFace && counts[bestFace] >= 2) {
-    dice.forEach((d, i) => {
-      if (d === bestFace) hold[i] = true;
-    });
-    return hold;
+    return hold.map((_, index) => dice[index] === bestFace);
   }
 
   // A three-card straight still has some value when straights are open.
-  if (straightOpen) {
-    const run = longestRun(dice);
-    if (run.length === 3) {
-      for (const i of runIndices(dice, run)) hold[i] = true;
-      return hold;
-    }
-  }
+  const shortStraightHold = chooseStraightHold(dice, straightOpen, 3, true);
+  if (shortStraightHold) return shortStraightHold;
 
   // Nothing worth keeping: hold the single best die for an open upper row,
   // otherwise reroll everything.
@@ -423,6 +427,16 @@ export function chooseHold(dice, card, rollsLeft) {
   // Nothing worth keeping: reroll everything.
   return hold;
 }
+
+const LOWER_CATEGORY_VALUES = {
+  threeKind: (score) => (score > 0 ? score : -1),
+  fourKind: (score) => (score > 0 ? score : -1),
+  fullHouse: (score) => (score > 0 ? 25 : -4),
+  smallStraight: (score) => (score > 0 ? 30 : -2),
+  largeStraight: (score) => (score > 0 ? 40 : -10),
+  yahtzee: (score) => (score > 0 ? 50 : -25),
+  chance: (score) => score * 0.8,
+};
 
 /**
  * Weighted desirability of taking `id` with `dice`.
@@ -441,26 +455,10 @@ function categoryValue(id, dice, card) {
     if (upperBonus(card) === 0 && score >= 3 * face) value += 3;
     return value;
   }
-
-  switch (id) {
-    case 'threeKind':
-      return score > 0 ? score : -1;
-    case 'fourKind':
-      return score > 0 ? score : -1;
-    case 'fullHouse':
-      return score > 0 ? 25 : -4;
-    case 'smallStraight':
-      return score > 0 ? 30 : -2;
-    case 'largeStraight':
-      return score > 0 ? 40 : -10;
-    case 'yahtzee':
-      return score > 0 ? 50 : -25;
-    case 'chance':
-      // Chance is the universal dump — keep it in reserve a little longer.
-      return score * 0.8;
-    default:
-      return score;
-  }
+  // Chance is the universal dump — keep it in reserve a little longer.
+  return Object.prototype.hasOwnProperty.call(LOWER_CATEGORY_VALUES, id)
+    ? LOWER_CATEGORY_VALUES[id](score)
+    : score;
 }
 
 /**
