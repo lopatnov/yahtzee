@@ -3,6 +3,62 @@
 //  Dark smoked glass over the 3D table, gold accents, serif display type.
 // ─────────────────────────────────────────────────────────────────────────────
 
+@font-face {
+  font-family: 'Iowan Old Style';
+  src: url('./assets/fonts/iowanoldstyle_bold.otf') format('opentype');
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Palatino Linotype';
+  src: url('./assets/fonts/palatinolinotype_roman.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Palatino Linotype';
+  src: url('./assets/fonts/palatinolinotype_bold.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Palatino Linotype';
+  src: url('./assets/fonts/palatinolinotype_italic.ttf') format('truetype');
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Palatino Linotype';
+  src: url('./assets/fonts/palatinolinotype_bolditalic.ttf') format('truetype');
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Book Antiqua';
+  src: url('./assets/fonts/bookantiqua.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Book Antiqua';
+  src: url('./assets/fonts/bookantiqua_bold.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+}
+
 $gold: #e8c37a;
 $gold-soft: #d9b169;
 $gold-dim: rgba(232, 195, 122, 0.35);
