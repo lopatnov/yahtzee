@@ -42,6 +42,24 @@ This implementation keeps the rules classical and puts the atmosphere first:
 npm install
 ```
 
+### Install and play
+
+Install the published package globally and run the game:
+
+```bash
+npm install --global @lopatnov/yahtzee
+yahtzee
+```
+
+The command runs `@lopatnov/express-reverse-proxy` to serve the bundled game and opens it in your default browser. It uses port 8000 when available, otherwise it selects a free local port. To select a port or keep the browser closed:
+
+```bash
+yahtzee --port 8000
+yahtzee --no-open
+```
+
+The command prints the local URL; press `Ctrl+C` to stop the server.
+
 ### Run in development
 
 ```bash
@@ -72,7 +90,7 @@ Serves the production build through Vite on port 8000.
 npm run serve
 ```
 
-Uses the bundled `lerp` static server configured in `server-config.json` (port 8000, folder `./dist`).
+Serves the production build locally using `@lopatnov/express-reverse-proxy` and `server-config.json` (port 8000, folder `./dist`).
 
 ## Testing
 
