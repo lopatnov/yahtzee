@@ -658,29 +658,32 @@ export function buildPub({ scene, floorY = -1.8, room = {} } = {}) {
   skirt.position.set(0, floorY + 0.1, backZ + 0.05);
 
   // side walls (inner faces)
-  for (const side of [-1, 1]) {
-    const wall = add(
-      new THREE.Mesh(new THREE.PlaneGeometry(depth, height), materials.wall),
-    );
-    wall.rotation.y = side * -Math.PI / 2;
-    wall.position.set(side * halfW, floorY + height / 2, 0);
-    wall.receiveShadow = false;
+  const buildSideWalls = () => {
+    for (const side of [-1, 1]) {
+      const wall = add(
+        new THREE.Mesh(new THREE.PlaneGeometry(depth, height), materials.wall),
+      );
+      wall.rotation.y = side * -Math.PI / 2;
+      wall.position.set(side * halfW, floorY + height / 2, 0);
+      wall.receiveShadow = false;
 
-    const panel = add(
-      new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.5, depth), materials.panel),
-    );
-    panel.position.set(side * (halfW - 0.1), floorY + 0.75, 0);
+      const panel = add(
+        new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.5, depth), materials.panel),
+      );
+      panel.position.set(side * (halfW - 0.1), floorY + 0.75, 0);
 
-    const sideRail = add(
-      new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.09, depth), materials.darkWood),
-    );
-    sideRail.position.set(side * (halfW - 0.14), floorY + 1.5, 0);
+      const sideRail = add(
+        new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.09, depth), materials.darkWood),
+      );
+      sideRail.position.set(side * (halfW - 0.14), floorY + 1.5, 0);
 
-    const sideSkirt = add(
-      new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, depth), materials.darkWood),
-    );
-    sideSkirt.position.set(side * (halfW - 0.05), floorY + 0.12, 0);
-  }
+      const sideSkirt = add(
+        new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, depth), materials.darkWood),
+      );
+      sideSkirt.position.set(side * (halfW - 0.05), floorY + 0.12, 0);
+    }
+  };
+  buildSideWalls();
 
   /* --- bar counter -------------------------------------------------- */
 
@@ -717,8 +720,10 @@ export function buildPub({ scene, floorY = -1.8, room = {} } = {}) {
       s: [0.1, 0.86, 0.06],
     });
   }
-  stiles.push({ p: [0, floorY + 0.09, barZ + 0.755], s: [fieldSpan, 0.16, 0.06] });
-  stiles.push({ p: [0, floorY + 0.85, barZ + 0.755], s: [fieldSpan, 0.14, 0.06] });
+  stiles.push(
+    { p: [0, floorY + 0.09, barZ + 0.755], s: [fieldSpan, 0.16, 0.06] },
+    { p: [0, floorY + 0.85, barZ + 0.755], s: [fieldSpan, 0.14, 0.06] },
+  );
 
   instanced(new RoundedBoxGeometry(fieldW, 0.58, 0.05, 2, 0.018), materials.panelRaised, fields);
   instanced(new THREE.BoxGeometry(1, 1, 1), materials.darkWood, stiles);
@@ -850,26 +855,26 @@ export function buildPub({ scene, floorY = -1.8, room = {} } = {}) {
     const tallBodies = { m: [], c: [] };
     const tallNecks = { m: [], c: [] };
 
-    for (const row of rows) {
+    const placeBottleRow = (row) => {
       const startX = -((row.count - 1) * row.pitch) / 2;
+      const type = row.tall
+        ? { scale: [0.94, 1.12], bodyH: 0.54, neckH: 0.26, bodies: tallBodies, necks: tallNecks }
+        : { scale: [0.82, 1.26], bodyH: 0.4, neckH: 0.19, bodies: spiritBodies, necks: spiritNecks };
       for (let i = 0; i < row.count; i += 1) {
-        const s = row.tall ? rand(0.94, 1.12) : rand(0.82, 1.26);
+        const s = rand(type.scale[0], type.scale[1]);
         const x = startX + i * row.pitch + rand(-0.05, 0.05);
         const z = backZ + 0.52 + rand(-0.025, 0.025);
         const yaw = rand(0, Math.PI * 2);
-        const bodyH = row.tall ? 0.54 : 0.4;
-        const neckH = row.tall ? 0.26 : 0.19;
-        const colour = palette[(Math.random() * palette.length) | 0];
-        const bodyY = row.y + 0.035 + (bodyH * s) / 2;
-        const neckY = row.y + 0.035 + bodyH * s + (neckH * s) / 2;
-        const body = row.tall ? tallBodies : spiritBodies;
-        const neck = row.tall ? tallNecks : spiritNecks;
-        body.m.push(matrixAt(x, bodyY, z, yaw, s));
-        body.c.push(colour);
-        neck.m.push(matrixAt(x, neckY, z, yaw, s));
-        neck.c.push(colour);
+        const colour = palette[Math.trunc(Math.random() * palette.length)];
+        const bodyY = row.y + 0.035 + (type.bodyH * s) / 2;
+        const neckY = row.y + 0.035 + type.bodyH * s + (type.neckH * s) / 2;
+        type.bodies.m.push(matrixAt(x, bodyY, z, yaw, s));
+        type.bodies.c.push(colour);
+        type.necks.m.push(matrixAt(x, neckY, z, yaw, s));
+        type.necks.c.push(colour);
       }
     }
+    for (const row of rows) placeBottleRow(row);
 
     const pour = (geometry, group2) => {
       const im = new THREE.InstancedMesh(geometry, materials.bottleGlass, group2.m.length);

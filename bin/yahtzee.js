@@ -74,12 +74,14 @@ async function selectPort(requestedPort) {
 }
 
 function openBrowser(url) {
-	const command =
-		process.platform === "win32"
-			? "rundll32.exe"
-			: process.platform === "darwin"
-				? "open"
-				: "xdg-open";
+	let command;
+	if (process.platform === "win32") {
+		command = "rundll32.exe";
+	} else if (process.platform === "darwin") {
+		command = "open";
+	} else {
+		command = "xdg-open";
+	}
 	const args =
 		process.platform === "win32" ? ["url.dll,FileProtocolHandler", url] : [url];
 	const opener = spawn(command, args, { detached: true, stdio: "ignore" });
@@ -133,7 +135,9 @@ async function main() {
 	}
 }
 
-main().catch((error) => {
+try {
+	await main();
+} catch (error) {
 	console.error(`Could not start Yahtzee: ${error.message}`);
 	process.exitCode = 1;
-});
+}

@@ -72,7 +72,7 @@ function ageCanvas(c, w, h, strength = 1) {
 	c.fillStyle = v;
 	c.fillRect(0, 0, w, h);
 	for (let i = 0; i < 700 * strength; i += 1) {
-		c.fillStyle = `rgba(${rand(180, 255) | 0},${rand(170, 230) | 0},${rand(140, 200) | 0},${rand(0.01, 0.05)})`;
+		c.fillStyle = `rgba(${Math.trunc(rand(180, 255))},${Math.trunc(rand(170, 230))},${Math.trunc(rand(140, 200))},${rand(0.01, 0.05)})`;
 		c.fillRect(rand(0, w), rand(0, h), 1, 1);
 	}
 }
@@ -89,7 +89,7 @@ function paintWood(size = 512) {
 	c.fillRect(0, 0, size, size);
 
 	for (let i = 0; i < 70; i += 1) {
-		c.fillStyle = `rgba(${rand(70, 132) | 0},${rand(40, 78) | 0},${rand(18, 42) | 0},${rand(0.03, 0.09)})`;
+		c.fillStyle = `rgba(${Math.trunc(rand(70, 132))},${Math.trunc(rand(40, 78))},${Math.trunc(rand(18, 42))},${rand(0.03, 0.09)})`;
 		c.fillRect(0, rand(0, size), size, rand(2, 20));
 	}
 
@@ -168,7 +168,7 @@ function paintCurtain(w = 128, h = 256) {
 
 	for (let x = 0; x < w; x += 1) {
 		const shade = 0.5 + Math.sin((x / w) * Math.PI * 5.2) * 0.5;
-		c.fillStyle = `rgba(${(96 * shade + 22) | 0},${(46 * shade + 10) | 0},${(40 * shade + 8) | 0},0.95)`;
+		c.fillStyle = `rgba(${Math.trunc(96 * shade + 22)},${Math.trunc(46 * shade + 10)},${Math.trunc(40 * shade + 8)},0.95)`;
 		c.fillRect(x, 0, 1, h);
 	}
 
@@ -520,7 +520,7 @@ function paintSeascape(c, w, h) {
 
 	// torn clouds
 	for (let i = 0; i < 26; i += 1) {
-		c.fillStyle = `rgba(${rand(28, 62) | 0},${rand(28, 58) | 0},${rand(34, 62) | 0},${rand(0.25, 0.6)})`;
+		c.fillStyle = `rgba(${Math.trunc(rand(28, 62))},${Math.trunc(rand(28, 58))},${Math.trunc(rand(34, 62))},${rand(0.25, 0.6)})`;
 		c.beginPath();
 		c.ellipse(
 			rand(0, w),
@@ -655,7 +655,7 @@ function paintStillLife(c, w, h) {
 	c.ellipse(w * 0.7, h * 0.71, w * 0.14, h * 0.035, 0, 0, TAU);
 	c.fill();
 	for (let i = 0; i < 22; i += 1) {
-		c.fillStyle = `rgba(${rand(52, 86) | 0},${rand(24, 40) | 0},${rand(46, 70) | 0},0.95)`;
+		c.fillStyle = `rgba(${Math.trunc(rand(52, 86))},${Math.trunc(rand(24, 40))},${Math.trunc(rand(46, 70))},0.95)`;
 		c.beginPath();
 		c.arc(
 			w * 0.7 + rand(-0.06, 0.06) * w,
@@ -923,8 +923,11 @@ export function buildPubFurniture({
 
 	const root = new THREE.Group();
 	root.name = "pub-furniture";
-	if (typeof add === "function") add(root);
-	else if (group && typeof group.add === "function") group.add(root);
+	const attachRoot = () => {
+		if (typeof add === "function") add(root);
+		else if (group && typeof group.add === "function") group.add(root);
+	};
+	attachRoot();
 
 	const put = (obj) => {
 		root.add(obj);

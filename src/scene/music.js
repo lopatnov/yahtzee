@@ -163,13 +163,9 @@ export class MusicEngine {
       const idx = MUSIC_TRACKS.findIndex((track) => track.id === id);
       if (idx >= 0) this.trackIndex = idx;
     }
-    try {
-      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-    } catch {
-      /* ignore */
-    }
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
 
-    this.stop(true);
+    this.stop();
     this._def = ARRANGEMENTS[this.trackId] || ARRANGEMENTS.lounge;
     this._loopSteps = this._def.chords.length * STEPS_PER_BAR;
     this._step = 0;
@@ -180,13 +176,9 @@ export class MusicEngine {
     return true;
   }
 
-  /** @param {boolean} [keepTimer] internal: stop without flushing timers twice */
-  stop(keepTimer = false) {
+  stop() {
     this.playing = false;
-    if (this._timer && !keepTimer) {
-      clearInterval(this._timer);
-      this._timer = null;
-    } else if (this._timer && keepTimer) {
+    if (this._timer) {
       clearInterval(this._timer);
       this._timer = null;
     }
@@ -297,7 +289,15 @@ export class MusicEngine {
       this._bass(ctx, t, root + 7, this._stepDur() * 1.2, 0.1);
     }
 
-    // lead
+    this._scheduleLead(ctx, t, beat, chord, root, def);
+
+    // brushed snare on 2 and 4
+    if (def.drums && (beat === 2 || beat === 6)) {
+      this._brush(ctx, t, beat === 6 ? 0.05 : 0.035);
+    }
+  }
+
+  _scheduleLead(ctx, t, beat, chord, root, def) {
     if (def.lead === 'arp') {
       if (Math.random() < 0.55) {
         const note = chord[Math.floor(Math.random() * chord.length)] + 12;
@@ -308,16 +308,9 @@ export class MusicEngine {
       const note = chord[order[beat % order.length]] + 12;
       this._pluck(ctx, t, note, this._stepDur() * 2.4, 0.036, def.brightness);
       if (beat === 0) this._pluck(ctx, t, root + 12, 0.9, 0.03, def.brightness * 0.8);
-    } else {
-      if (Math.random() < def.density) {
-        const note = chord[Math.floor(Math.random() * chord.length)] + 12;
-        this._pluck(ctx, t, note, this._stepDur() * 1.4, 0.045, def.brightness);
-      }
-    }
-
-    // brushed snare on 2 and 4
-    if (def.drums && (beat === 2 || beat === 6)) {
-      this._brush(ctx, t, beat === 6 ? 0.05 : 0.035);
+    } else if (Math.random() < def.density) {
+      const note = chord[Math.floor(Math.random() * chord.length)] + 12;
+      this._pluck(ctx, t, note, this._stepDur() * 1.4, 0.045, def.brightness);
     }
   }
 

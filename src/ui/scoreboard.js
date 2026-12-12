@@ -23,7 +23,14 @@ const UPPER_TARGET = 63;
 
 /** @param {unknown} value */
 function escapeHtml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (ch) => {
+  const text =
+    value === null ||
+    value === undefined ||
+    typeof value === 'object' ||
+    typeof value === 'function'
+      ? ''
+      : String(value);
+  return text.replace(/[&<>"']/g, (ch) => {
     switch (ch) {
       case '&':
         return '&amp;';
@@ -37,6 +44,16 @@ function escapeHtml(value) {
         return '&#39;';
     }
   });
+}
+
+/**
+ * @param {EventTarget|null} target
+ * @param {string} selector
+ */
+function closestElement(target, selector) {
+  const element = /** @type {HTMLElement|null} */ (target);
+  if (!element || typeof element.closest !== 'function') return null;
+  return element.closest(selector);
 }
 
 /**
@@ -73,10 +90,8 @@ export class Scoreboard {
 
     if (this.root) {
       this.root.addEventListener('click', (event) => {
-        const target = /** @type {HTMLElement|null} */ (event.target);
-
         // "?" next to a row name — explain the combination, never score it
-        const info = target?.closest?.('button.cat-info');
+        const info = closestElement(event.target, 'button.cat-info');
         if (info) {
           event.preventDefault();
           event.stopPropagation();
@@ -84,14 +99,14 @@ export class Scoreboard {
           return;
         }
 
-        const cell = target?.closest?.('td[data-cat][data-player]');
-        if (!cell || !cell.classList.contains('potential')) return;
+        const cell = closestElement(event.target, 'td[data-cat][data-player]');
+        if (!cell?.classList.contains('potential')) return;
         event.preventDefault();
         this.onPick?.(Number(cell.dataset.player), cell.dataset.cat);
       });
 
       this.root.addEventListener('mouseover', (event) => {
-        const row = /** @type {HTMLElement|null} */ (event.target)?.closest?.('tr[data-cat]');
+        const row = closestElement(event.target, 'tr[data-cat]');
         const cat = row ? row.dataset.cat : null;
         if (cat === this.lastRow) return;
         this.lastRow = cat;
@@ -106,7 +121,7 @@ export class Scoreboard {
 
       // The language selector may live outside this module: re-render in the
       // new locale on request instead of waiting for the next game render.
-      if (typeof document !== 'undefined' && document?.addEventListener) {
+      if (typeof document !== 'undefined' && document.addEventListener) {
         document.addEventListener('yahtzee:localechange', () => this.refresh());
       }
     }

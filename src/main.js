@@ -35,7 +35,6 @@ let started = false;
 function createFallbackTable() {
   const values = [1, 1, 1, 1, 1];
   const held = [false, false, false, false, false];
-  const listeners = [];
   return {
     values,
     held,
@@ -57,9 +56,6 @@ function createFallbackTable() {
     },
     isHeld(index) {
       return held[index];
-    },
-    onDieClick(cb) {
-      listeners.push(cb);
     },
     setInteractive() {},
     highlightDice() {},
@@ -149,7 +145,7 @@ async function startGame(players) {
 
   if (typeof stage.onDieClick === 'function') {
     stage.onDieClick((index) => {
-      if (!game || game.phase !== 'playing' || game.busy) return;
+      if (game?.phase !== 'playing' || game.busy) return;
       const player = game.current;
       if (!player || player.isBot) return;
       // Allow unholding a die even when game.dice is null (e.g. after scoring).
@@ -167,7 +163,7 @@ async function startGame(players) {
   if (typeof stage.onCupClick === 'function') {
     stage.onCupClick(() => {
       if (game && !game.busy && game.phase === 'playing' && game.current && !game.current.isBot && game.rollsLeft > 0 && !stage.isRolling) {
-        game.humanRoll();
+        game.humanRoll().catch((error) => console.warn('[yahtzee] human roll failed', error));
       }
     });
   }

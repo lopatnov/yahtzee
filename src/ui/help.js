@@ -57,7 +57,14 @@ const PIPS = {
 
 /** @param {unknown} value */
 function escapeHtml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (ch) => {
+  const text =
+    value === null ||
+    value === undefined ||
+    typeof value === 'object' ||
+    typeof value === 'function'
+      ? ''
+      : String(value);
+  return text.replace(/[&<>"']/g, (ch) => {
     switch (ch) {
       case '&':
         return '&amp;';
@@ -153,6 +160,15 @@ let buttonEl = null;
 let closeEl = null;
 let lastFocused = null;
 
+/** @returns {HTMLDialogElement|null} */
+function nativeDialog() {
+  if (panelEl?.tagName !== 'DIALOG') return null;
+  const dialog = /** @type {HTMLDialogElement} */ (panelEl);
+  return typeof dialog.showModal === 'function' && typeof dialog.close === 'function'
+    ? dialog
+    : null;
+}
+
 /** Render the panel for the active locale; `listEl` is refreshed with it. */
 function build() {
   if (!panelEl) return;
@@ -184,7 +200,13 @@ export function initHelp({ panel, button, close } = {}) {
     buttonEl.addEventListener('click', () => toggleHelp());
   }
 
-  if (typeof document !== 'undefined' && document) {
+  const dialog = nativeDialog();
+  if (dialog) {
+    panel.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      closeHelp();
+    });
+  } else if (typeof document !== 'undefined' && document) {
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && isOpen()) closeHelp();
     });
@@ -194,7 +216,10 @@ export function initHelp({ panel, button, close } = {}) {
 }
 
 export function isOpen() {
-  return !!panelEl && !panelEl.classList.contains('hidden');
+  if (!panelEl) return false;
+  const dialog = nativeDialog();
+  if (dialog) return dialog.open;
+  return !panelEl.classList.contains('hidden');
 }
 
 export function openHelp(catId) {
@@ -203,25 +228,29 @@ export function openHelp(catId) {
   build();
   closeEl = panelEl.querySelector('#help-close');
 
-  lastFocused = typeof document !== 'undefined' ? document.activeElement : null;
+  const dialog = nativeDialog();
+  const wasOpen = dialog ? dialog.open : isOpen();
+  if (!wasOpen) lastFocused = typeof document !== 'undefined' ? document.activeElement : null;
   panelEl.classList.remove('hidden');
   panelEl.setAttribute('aria-hidden', 'false');
   document.body.classList.add('help-open');
+  if (dialog && !dialog.open) dialog.showModal();
   if (catId && listEl) {
     const item = listEl.querySelector(`#help-cat-${catId}`);
     if (item) {
       item.scrollIntoView({ block: 'center', behavior: 'smooth' });
       item.classList.remove('flash');
-      // restart the highlight animation
-      void item.offsetWidth;
-      item.classList.add('flash');
+      // Reading offsetWidth flushes layout so the flash animation restarts.
+      item.classList.toggle('flash', item.offsetWidth >= 0);
     }
   }
-  panelEl.querySelector('.help-close')?.focus();
+  closeEl?.focus();
 }
 
 export function closeHelp() {
   if (!panelEl) return;
+  const dialog = nativeDialog();
+  if (dialog?.open) dialog.close();
   panelEl.classList.add('hidden');
   panelEl.setAttribute('aria-hidden', 'true');
   document.body.classList.remove('help-open');
