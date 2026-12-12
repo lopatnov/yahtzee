@@ -1359,59 +1359,63 @@ export class DiceTable {
   }
 
   _findReturnPosition(index, preferred, quaternion) {
-    const occupied = [];
-    for (let i = 0; i < this._dice.length; i++) {
-      if (i === index) continue;
-      const other = this._dice[i];
-      if (other.cup) continue;
-      if (other.held) {
-        if (other.heldPosition && other.heldQuaternion) {
-          occupied.push({
-            position: other.heldPosition,
-            axes: this._returnBoxAxes(other.heldQuaternion),
-          });
-        }
-        continue;
-      }
-      if (other.returnTarget && other.returnQuaternion) {
-        occupied.push({
-          position: other.returnTarget,
-          axes: this._returnBoxAxes(other.returnQuaternion),
-        });
-        continue;
-      }
-      if (other.inWorld === false) continue;
-      occupied.push({
-        position: new THREE.Vector3(other.body.position.x, other.body.position.y, other.body.position.z),
-        axes: this._returnBoxAxes(new THREE.Quaternion(
-          other.body.quaternion.x,
-          other.body.quaternion.y,
-          other.body.quaternion.z,
-          other.body.quaternion.w,
-        )),
-      });
-    }
-
-    const boundX = FELT_W / 2 - 0.7;
-    const boundZ = FELT_D / 2 - 0.7;
+    const bounds = { x: FELT_W / 2 - 0.7, z: FELT_D / 2 - 0.7 };
     const axes = this._returnBoxAxes(quaternion);
-    const canPlace = (x, z) => {
-      if (Math.abs(x) > boundX || Math.abs(z) > boundZ) return false;
-      const cupDistance = Math.hypot(
-        x - CUP_REST.x,
-        z - CUP_REST.z,
-      );
-      if (cupDistance < 1.35) return false;
-      const position = new THREE.Vector3(x, HALF, z);
-      return occupied.every(
-        (other) => !this._returnBoxesOverlap(position, axes, other.position, other.axes),
-      );
-    };
+    const occupied = this._collectReturnObstacles(index);
 
-    if (canPlace(preferred.x, preferred.z)) {
+    if (this._canPlaceReturnDie(preferred.x, preferred.z, bounds, axes, occupied)) {
       return new THREE.Vector3(preferred.x, HALF, preferred.z);
     }
 
+    return this._findNearbyReturnPosition(index, preferred, bounds, axes, occupied);
+  }
+
+  _collectReturnObstacles(index) {
+    const occupied = [];
+    for (let i = 0; i < this._dice.length; i++) {
+      if (i === index) continue;
+      const obstacle = this._getReturnObstacle(this._dice[i]);
+      if (obstacle) occupied.push(obstacle);
+    }
+    return occupied;
+  }
+
+  _getReturnObstacle(die) {
+    if (die.cup) return null;
+
+    let position;
+    let quaternion;
+    if (die.held) {
+      position = die.heldPosition;
+      quaternion = die.heldQuaternion;
+    } else if (die.returnTarget && die.returnQuaternion) {
+      position = die.returnTarget;
+      quaternion = die.returnQuaternion;
+    } else if (die.inWorld !== false) {
+      position = new THREE.Vector3(die.body.position.x, die.body.position.y, die.body.position.z);
+      quaternion = new THREE.Quaternion(
+        die.body.quaternion.x,
+        die.body.quaternion.y,
+        die.body.quaternion.z,
+        die.body.quaternion.w,
+      );
+    }
+
+    if (!position || !quaternion) return null;
+    return { position, axes: this._returnBoxAxes(quaternion) };
+  }
+
+  _canPlaceReturnDie(x, z, bounds, axes, occupied) {
+    if (Math.abs(x) > bounds.x || Math.abs(z) > bounds.z) return false;
+    if (Math.hypot(x - CUP_REST.x, z - CUP_REST.z) < 1.35) return false;
+
+    const position = new THREE.Vector3(x, HALF, z);
+    return occupied.every(
+      (other) => !this._returnBoxesOverlap(position, axes, other.position, other.axes),
+    );
+  }
+
+  _findNearbyReturnPosition(index, preferred, bounds, axes, occupied) {
     const step = 0.2;
     const directions = 24;
     const maxRadius = Math.hypot(FELT_W, FELT_D);
@@ -1420,7 +1424,9 @@ export class DiceTable {
         const angle = (i / directions) * Math.PI * 2;
         const x = preferred.x + Math.cos(angle) * radius;
         const z = preferred.z + Math.sin(angle) * radius;
-        if (canPlace(x, z)) return new THREE.Vector3(x, HALF, z);
+        if (this._canPlaceReturnDie(x, z, bounds, axes, occupied)) {
+          return new THREE.Vector3(x, HALF, z);
+        }
       }
     }
 
