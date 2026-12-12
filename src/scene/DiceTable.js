@@ -617,7 +617,19 @@ export class DiceTable {
       body.addEventListener('collide', (event) => this._onCollide(i, event));
       this.world.addBody(body);
 
-      this._dice.push({ mesh, body, held: false, anim: null, index: i, cup: false, inWorld: true });
+      this._dice.push({
+        mesh,
+        body,
+        held: false,
+        heldPosition: null,
+        heldQuaternion: null,
+        returnTarget: null,
+        returnQuaternion: null,
+        anim: null,
+        index: i,
+        cup: false,
+        inWorld: true,
+      });
     }
 
     // rest in a neat row, asleep, showing their faces
@@ -1331,27 +1343,14 @@ export class DiceTable {
     return !!this._held[i];
   }
 
-  /** Return all dice to their spaced rest positions. */
+  /** Return held dice to their previous table positions. */
   resetHeld() {
     const pending = [];
     for (let i = 0; i < 5; i++) {
-      const die = this._dice[i];
-      if (die.cup) continue;
-
-      this._finishAnim(die);
-      this._held[i] = false;
-      die.held = false;
-      this._detachBody(die);
-
-      const target = new THREE.Vector3(this._restX(i), HALF, REST_Z);
-      if (die.mesh.position.distanceToSquared(target) < 1e-6) {
-        this._placeDieOnTable(die);
-        continue;
-      }
-
+      if (!this._held[i]) continue;
       pending.push(
         new Promise((resolve) => {
-          this._returnDieToTable(die, i, resolve);
+          this._setHeld(i, false, resolve);
         }),
       );
     }
@@ -1359,11 +1358,120 @@ export class DiceTable {
     return Promise.all(pending).then(() => undefined);
   }
 
-  _returnDieToTable(die, index, done) {
-    const val = this._topValue(die.mesh.quaternion);
-    const target = new THREE.Vector3(this._restX(index), HALF, REST_Z);
-    this._animateDie(die, target, this._quatForValue(val), 0.42, 0.95, () => {
+  _findReturnPosition(index, preferred, quaternion) {
+    const occupied = [];
+    for (let i = 0; i < this._dice.length; i++) {
+      if (i === index) continue;
+      const other = this._dice[i];
+      if (other.cup) continue;
+      if (other.held) {
+        if (other.heldPosition && other.heldQuaternion) {
+          occupied.push({
+            position: other.heldPosition,
+            axes: this._returnBoxAxes(other.heldQuaternion),
+          });
+        }
+        continue;
+      }
+      if (other.returnTarget && other.returnQuaternion) {
+        occupied.push({
+          position: other.returnTarget,
+          axes: this._returnBoxAxes(other.returnQuaternion),
+        });
+        continue;
+      }
+      if (other.inWorld === false) continue;
+      occupied.push({
+        position: new THREE.Vector3(other.body.position.x, other.body.position.y, other.body.position.z),
+        axes: this._returnBoxAxes(new THREE.Quaternion(
+          other.body.quaternion.x,
+          other.body.quaternion.y,
+          other.body.quaternion.z,
+          other.body.quaternion.w,
+        )),
+      });
+    }
+
+    const boundX = FELT_W / 2 - 0.7;
+    const boundZ = FELT_D / 2 - 0.7;
+    const axes = this._returnBoxAxes(quaternion);
+    const canPlace = (x, z) => {
+      if (Math.abs(x) > boundX || Math.abs(z) > boundZ) return false;
+      const cupDistance = Math.hypot(
+        x - CUP_REST.x,
+        z - CUP_REST.z,
+      );
+      if (cupDistance < 1.35) return false;
+      const position = new THREE.Vector3(x, HALF, z);
+      return occupied.every(
+        (other) => !this._returnBoxesOverlap(position, axes, other.position, other.axes),
+      );
+    };
+
+    if (canPlace(preferred.x, preferred.z)) {
+      return new THREE.Vector3(preferred.x, HALF, preferred.z);
+    }
+
+    const step = 0.2;
+    const directions = 24;
+    const maxRadius = Math.hypot(FELT_W, FELT_D);
+    for (let radius = step; radius <= maxRadius; radius += step) {
+      for (let i = 0; i < directions; i++) {
+        const angle = (i / directions) * Math.PI * 2;
+        const x = preferred.x + Math.cos(angle) * radius;
+        const z = preferred.z + Math.sin(angle) * radius;
+        if (canPlace(x, z)) return new THREE.Vector3(x, HALF, z);
+      }
+    }
+
+    throw new Error(`No collision-free return position for die ${index}`);
+  }
+
+  _returnBoxAxes(quaternion) {
+    return [
+      new THREE.Vector3(1, 0, 0).applyQuaternion(quaternion),
+      new THREE.Vector3(0, 1, 0).applyQuaternion(quaternion),
+      new THREE.Vector3(0, 0, 1).applyQuaternion(quaternion),
+    ];
+  }
+
+  _returnBoxesOverlap(positionA, axesA, positionB, axesB) {
+    const deltaX = positionB.x - positionA.x;
+    const deltaZ = positionB.z - positionA.z;
+    for (let i = 0; i < 6; i++) {
+      const axes = i < 3 ? axesA : axesB;
+      const edge = axes[i % 3];
+      const axisX = -edge.z;
+      const axisZ = edge.x;
+      const length = Math.hypot(axisX, axisZ);
+      if (length < 1e-6) continue;
+
+      const nx = axisX / length;
+      const nz = axisZ / length;
+      let radiusA = 0;
+      let radiusB = 0;
+      for (const item of axesA) {
+        radiusA += 0.5 * Math.abs(nx * item.x + nz * item.z);
+      }
+      for (const item of axesB) {
+        radiusB += 0.5 * Math.abs(nx * item.x + nz * item.z);
+      }
+      if (Math.abs(nx * deltaX + nz * deltaZ) >= radiusA + radiusB + 0.02) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  _returnDieToTable(die, target, quaternion, done) {
+    die.returnTarget = target.clone();
+    die.returnQuaternion = quaternion.clone();
+    this._animateDie(die, target, quaternion, 0.42, 0.95, () => {
       this._placeDieOnTable(die);
+      die.heldPosition = null;
+      die.heldQuaternion = null;
+      die.returnTarget = null;
+      die.returnQuaternion = null;
       if (typeof done === 'function') done();
     });
   }
@@ -1405,10 +1513,13 @@ export class DiceTable {
       if (typeof done === 'function') done();
       return;
     }
+    this._finishAnim(die);
     this._held[i] = wanted;
     die.held = wanted;
 
     if (wanted) {
+      die.heldPosition = die.mesh.position.clone();
+      die.heldQuaternion = die.mesh.quaternion.clone();
       const val = this._topValue(die.mesh.quaternion);
       const target = new THREE.Vector3(this._slotX(i), TRAY_DIE_Y, TRAY_Z);
       this._animateDie(die, target, this._quatForValue(val), 0.42, 0.95, done);
@@ -1416,7 +1527,10 @@ export class DiceTable {
       return;
     }
 
-    this._returnDieToTable(die, i, done);
+    const preferred = die.heldPosition ?? die.mesh.position;
+    const quaternion = die.heldQuaternion ?? die.mesh.quaternion;
+    const target = this._findReturnPosition(i, preferred, quaternion);
+    this._returnDieToTable(die, target, quaternion, done);
   }
 
   /** Take a die out of the simulation (held dice, dice inside the cup). */

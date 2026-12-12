@@ -347,39 +347,81 @@ test("every loose die settles flat, on the felt, clear of dice and cup", async (
 	expect(violations, violations.join("\n")).toEqual([]);
 });
 
-test("turn reset returns every die to a collision-free row", async ({ page }) => {
+test("unholding restores the die's prior position without overlapping another die", async ({
+	page,
+}) => {
 	test.setTimeout(180_000);
 
 	await startGame(page, true);
 	await rollOnce(page);
 
-	const result = await page.evaluate(async () => {
+	const waitForAnimation = async () => {
+		await expect
+			.poll(() => page.evaluate(() => Boolean(window.__yahtzee.table._dice[0].anim)), {
+				timeout: 10_000,
+			})
+			.toBe(false);
+	};
+	const original = await page.evaluate(() => {
 		const table = window.__yahtzee.table;
-		table.setHeld(0, true);
-		table.setHeld(1, true);
-		await table.resetHeld();
-
+		const die = table._dice[0];
 		return {
-			held: table.held,
-			dice: table._dice.map((die) => ({
-				x: die.mesh.position.x,
-				y: die.mesh.position.y,
-				z: die.mesh.position.z,
-				inWorld: die.inWorld,
-				animating: Boolean(die.anim),
-			})),
+			x: die.mesh.position.x,
+			y: die.mesh.position.y,
+			z: die.mesh.position.z,
 		};
 	});
 
-	expect(result.held).toEqual([false, false, false, false, false]);
-	expect(result.dice).toHaveLength(5);
-	for (const [index, die] of result.dice.entries()) {
-		expect(die.x).toBeCloseTo((index - 2) * 1.3, 5);
-		expect(die.y).toBeCloseTo(0.5, 5);
-		expect(die.z).toBeCloseTo(-0.35, 5);
-		expect(die.inWorld).toBe(true);
-		expect(die.animating).toBe(false);
-	}
+	await page.evaluate(() => window.__yahtzee.table.setHeld(0, true));
+	await waitForAnimation();
+	await page.evaluate(() => window.__yahtzee.table.setHeld(0, false));
+	await waitForAnimation();
+	const firstReturn = await page.evaluate(() => {
+		const die = window.__yahtzee.table._dice[0];
+		return {
+			x: die.mesh.position.x,
+			y: die.mesh.position.y,
+			z: die.mesh.position.z,
+		};
+	});
+
+	await page.evaluate(() => window.__yahtzee.table.setHeld(0, true));
+	await waitForAnimation();
+	await page.evaluate(() => {
+		const table = window.__yahtzee.table;
+		const die = table._dice[0];
+		const blocker = table._dice[1];
+		const blockedPosition = die.heldPosition;
+		blocker.body.position.set(blockedPosition.x, 0.5, blockedPosition.z);
+		blocker.body.velocity.setZero();
+		blocker.body.angularVelocity.setZero();
+		blocker.body.sleep();
+		table._syncMesh(blocker);
+		table.setHeld(0, false);
+	});
+	await waitForAnimation();
+
+	const result = await page.evaluate(() => {
+		const table = window.__yahtzee.table;
+		return {
+			held: table.held[0],
+			inWorld: table._dice[0].inWorld,
+		};
+	});
+
+	expect(firstReturn.x).toBeCloseTo(original.x, 5);
+	expect(firstReturn.y).toBeCloseTo(original.y, 4);
+	expect(firstReturn.z).toBeCloseTo(original.z, 5);
+	expect(result.held).toBe(false);
+	expect(result.inWorld).toBe(true);
+
+	const geometry = await readGeometry(page);
+	const returned = geometry.dice[0];
+	const blocker = geometry.dice[1];
+	expect(
+		Math.hypot(returned.x - original.x, returned.z - original.z),
+	).toBeGreaterThan(0.1);
+	expect(penetrationDepth(returned, blocker)).toBe(0);
 });
 
 test("dice stay inside the cup shell below the rim while the cup is shaken", async ({
