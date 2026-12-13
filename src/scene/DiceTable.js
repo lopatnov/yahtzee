@@ -161,8 +161,10 @@ export class DiceTable {
     this._celebrateT = 0;
     this._disposed = false;
     this._resolveFirstRender = null;
-    this.firstRender = new Promise((resolve) => {
+    this._rejectFirstRender = null;
+    this.firstRender = new Promise((resolve, reject) => {
       this._resolveFirstRender = resolve;
+      this._rejectFirstRender = reject;
     });
     this._pointerInside = false;
     this._viewInset = 0;
@@ -2119,30 +2121,38 @@ export class DiceTable {
 
   _frame = (now) => {
     if (this._disposed) return;
-    this._raf = requestAnimationFrame(this._frame);
+    try {
+      this._raf = requestAnimationFrame(this._frame);
 
-    const raw = (now - this._last) / 1000;
-    this._last = now;
-    const dt = clamp(Number.isFinite(raw) ? raw : 0.016, 0.001, 0.05);
-    this._elapsed += dt;
+      const raw = (now - this._last) / 1000;
+      this._last = now;
+      const dt = clamp(Number.isFinite(raw) ? raw : 0.016, 0.001, 0.05);
+      this._elapsed += dt;
 
-    this._updateCameraIdle();
-    this._stepPhysics(dt);
-    this._updateAnims(dt);
-    this._syncAllMeshes();
-    this._updateDust(dt);
-    if (this.pub && typeof this.pub.update === 'function') this.pub.update(dt, this._elapsed);
-    this._updateCup(dt);
-    this.controls.update();
-    this.camera.updateMatrixWorld();
-    this._updateHover();
-    this._applyGlow();
-    this._updateHalos();
-    this._updateEffects(dt);
+      this._updateCameraIdle();
+      this._stepPhysics(dt);
+      this._updateAnims(dt);
+      this._syncAllMeshes();
+      this._updateDust(dt);
+      if (this.pub && typeof this.pub.update === 'function') this.pub.update(dt, this._elapsed);
+      this._updateCup(dt);
+      this.controls.update();
+      this.camera.updateMatrixWorld();
+      this._updateHover();
+      this._applyGlow();
+      this._updateHalos();
+      this._updateEffects(dt);
 
-    this.composer.render();
-    this._resolveFirstRender?.();
-    this._resolveFirstRender = null;
+      this.composer.render();
+      this._resolveFirstRender?.();
+      this._resolveFirstRender = null;
+      this._rejectFirstRender = null;
+    } catch (error) {
+      this._rejectFirstRender?.(error);
+      this._resolveFirstRender = null;
+      this._rejectFirstRender = null;
+      throw error;
+    }
   };
 
   /**

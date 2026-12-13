@@ -99,7 +99,7 @@ async function main() {
 	const port = await selectPort(requestedPort);
 	const proxyEntry = require.resolve("@lopatnov/express-reverse-proxy");
 	const proxy = spawn(process.execPath, [proxyEntry, "--config", configPath], {
-		cwd: packageRoot,
+		cwd: resolve(packageRoot, "bin"),
 		env: { ...process.env, PORT: String(port) },
 		stdio: ["inherit", "pipe", "inherit"],
 	});

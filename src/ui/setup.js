@@ -241,7 +241,7 @@ function selectDiceSet(button, slots, paint) {
  */
 async function startGame(root, state, slots, sets, onStart) {
   const button = /** @type {HTMLButtonElement|null} */ (root.querySelector('#start-btn'));
-  if (!button || button.disabled) return;
+  if (!button || state.startupPending || button.disabled) return;
 
   const players = slots.slice(0, state.count).map((slot, index) => ({
     name: (slot.name || '').trim() || defaultNameFor(slot, index),
@@ -249,6 +249,7 @@ async function startGame(root, state, slots, sets, onStart) {
     diceSet: slot.diceSet % sets.length,
   }));
 
+  state.startupPending = true;
   button.disabled = true;
   button.classList.add('is-loading');
   button.setAttribute('aria-busy', 'true');
@@ -257,6 +258,7 @@ async function startGame(root, state, slots, sets, onStart) {
     await onStart?.({ players });
     root.classList.add('leaving');
   } catch (error) {
+    state.startupPending = false;
     button.disabled = false;
     button.classList.remove('is-loading');
     button.removeAttribute('aria-busy');
@@ -278,7 +280,7 @@ export function renderSetup(root, { onStart } = {}) {
     isBot: slot.isBot,
     diceSet: index % sets.length,
   }));
-  const state = { count: 1 };
+  const state = { count: 1, startupPending: false };
 
   const slotCard = (slot, index) => `
     <div class="slot ${slot.isBot ? 'is-bot' : ''}" data-slot="${index}">
@@ -362,6 +364,7 @@ export function renderSetup(root, { onStart } = {}) {
   };
 
   root.addEventListener('click', (event) => {
+    if (state.startupPending) return;
     const target = /** @type {HTMLElement} */ (event.target);
     if (!target || typeof target.closest !== 'function') return;
 
@@ -395,6 +398,7 @@ export function renderSetup(root, { onStart } = {}) {
   });
 
   root.addEventListener('input', (event) => {
+    if (state.startupPending) return;
     const input = /** @type {HTMLInputElement} */ (event.target);
     if (!input) return;
     if (!input.classList.contains('slot-name')) return;

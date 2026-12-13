@@ -193,6 +193,9 @@ async function startGame(players) {
     await gameStart;
   } catch (error) {
     started = false;
+    if (typeof table?.dispose === 'function') table.dispose();
+    table = null;
+    window.__yahtzee.table = null;
     document.getElementById('setup')?.classList.remove('hidden');
     document.getElementById('hud')?.classList.add('hidden');
     document.getElementById('scorecard')?.classList.add('hidden');

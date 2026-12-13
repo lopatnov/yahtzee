@@ -15,6 +15,45 @@ async function waitForGameReady(page) {
   );
 }
 
+test('failed first render restores setup and allows retry', async ({ page }) => {
+  await page.addInitScript(() => {
+    const requestFrame = window.requestAnimationFrame.bind(window);
+    let failFirstRender = true;
+    window.__forcedFirstRenderFailure = false;
+
+    window.requestAnimationFrame = (callback) => {
+      if (!failFirstRender || !callback.toString().includes('composer.render')) {
+        return requestFrame(callback);
+      }
+
+      return requestFrame((now) => {
+        failFirstRender = false;
+        window.__forcedFirstRenderFailure = true;
+        window.__yahtzee.table.composer.render = () => {
+          throw new Error('forced first-render failure');
+        };
+        callback(now);
+      });
+    };
+  });
+
+  await page.goto('/?fast=1');
+  await page.locator('.count-btn[data-count="1"]').click();
+  await page.locator('.slot[data-slot="0"] .mode-btn[data-mode="human"]').click();
+  await page.locator('#start-btn').click();
+
+  await expect
+    .poll(() => page.evaluate(() => window.__forcedFirstRenderFailure))
+    .toBe(true);
+  await expect
+    .poll(() => page.evaluate(() => window.__yahtzee.table))
+    .toBeNull();
+  await expect(page.locator('#setup')).not.toHaveClass(/hidden/);
+
+  await page.locator('#start-btn').click();
+  await waitForGameReady(page);
+});
+
 test('bot plays a whole 13-round game and the final screen announces a winner', async ({
   page,
 }) => {

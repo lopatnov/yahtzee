@@ -72,8 +72,9 @@ $glass-strong: rgba(14, 10, 7, 0.86);
 // backdrop-filter is unsupported or slow (dice must not show through it)
 $glass-panel: rgba(20, 14, 10, 0.86);
 $glass-panel-head: rgba(15, 10, 7, 0.95);
-$serif: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, 'Times New Roman',
+$serif: 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, 'Times New Roman',
   serif;
+$serif-heading: 'Iowan Old Style', 'Book Antiqua', $serif;
 
 *,
 *::before,
@@ -97,6 +98,11 @@ body {
     radial-gradient(circle at 50% 120%, #1c130d 0%, $ink 60%, #070504 100%);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+h1, h2, h3 {
+  font-family: $serif-heading; // Заголовки используют ваш подключённый жирный Iowan (700)
+  font-weight: 700;
 }
 
 .hidden {
@@ -1212,7 +1218,7 @@ body.help-open {
 
   h2 {
     margin: 0;
-    font-family: $serif;
+    font-family: $serif-heading;
     font-size: 1.4rem;
     font-weight: 600;
     letter-spacing: 0.02em;

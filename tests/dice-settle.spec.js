@@ -354,6 +354,26 @@ test("unholding restores the die's prior position without overlapping another di
 
 	await startGame(page, true);
 	await rollOnce(page);
+	await page.evaluate(() => {
+		const table = window.__yahtzee.table;
+		const positions = [
+			[0, 0.5, -2.5],
+			[-3, 0.5, 0],
+			[0, 0.5, 0],
+			[3, 0.5, 0],
+			[0, 0.5, 2.5],
+		];
+
+		for (const [index, [x, y, z]] of positions.entries()) {
+			const die = table._dice[index];
+			die.body.position.set(x, y, z);
+			die.body.velocity.setZero();
+			die.body.angularVelocity.setZero();
+			die.body.aabbNeedsUpdate = true;
+			die.body.sleep();
+			table._syncMesh(die);
+		}
+	});
 
 	const waitForAnimation = async () => {
 		await expect
