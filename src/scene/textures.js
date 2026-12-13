@@ -113,7 +113,11 @@ function grainPoints(size, y0, amp, freq, phase, jitter) {
 function blurHeightCanvas(ctx, w, hgt, passes = 2) {
   const img = ctx.getImageData(0, 0, w, hgt);
   let a = img.data;
-  const wrap = (v, m) => (v < 0 ? v + m : v >= m ? v - m : v);
+  const wrap = (v, m) => {
+    if (v < 0) return v + m;
+    if (v >= m) return v - m;
+    return v;
+  };
   for (let p = 0; p < passes; p++) {
     const tmp = new Uint8ClampedArray(a.length);
     const out = new Uint8ClampedArray(a.length);
@@ -122,7 +126,7 @@ function blurHeightCanvas(ctx, w, hgt, passes = 2) {
         const i = (y * w + x) * 4;
         const l = (y * w + wrap(x - 1, w)) * 4;
         const r = (y * w + wrap(x + 1, w)) * 4;
-        tmp[i] = tmp[i + 1] = tmp[i + 2] = (a[l] + 2 * a[i] + a[r]) >> 2;
+        tmp[i] = tmp[i + 1] = tmp[i + 2] = Math.floor((a[l] + 2 * a[i] + a[r]) / 4);
         tmp[i + 3] = 255;
       }
     }
@@ -131,7 +135,7 @@ function blurHeightCanvas(ctx, w, hgt, passes = 2) {
         const i = (y * w + x) * 4;
         const t = (wrap(y - 1, hgt) * w + x) * 4;
         const b = (wrap(y + 1, hgt) * w + x) * 4;
-        out[i] = out[i + 1] = out[i + 2] = (tmp[t] + 2 * tmp[i] + tmp[b]) >> 2;
+        out[i] = out[i + 1] = out[i + 2] = Math.floor((tmp[t] + 2 * tmp[i] + tmp[b]) / 4);
         out[i + 3] = 255;
       }
     }
@@ -151,8 +155,12 @@ function heightToNormalCanvas(ctx, w, hgt, strength) {
   const dst = out.data;
   const k = strength / 255;
   const at = (x, y) => {
-    const xx = x < 0 ? x + w : x >= w ? x - w : x;
-    const yy = y < 0 ? y + hgt : y >= hgt ? y - hgt : y;
+    let xx = x;
+    if (xx < 0) xx += w;
+    else if (xx >= w) xx -= w;
+    let yy = y;
+    if (yy < 0) yy += hgt;
+    else if (yy >= hgt) yy -= hgt;
     return src[(yy * w + xx) * 4];
   };
   for (let y = 0; y < hgt; y++) {
@@ -183,6 +191,177 @@ function heightToNormalCanvas(ctx, w, hgt, strength) {
   const canvas = makeCanvas(w, hgt);
   canvas.getContext('2d').putImageData(out, 0, 0);
   return canvas;
+}
+
+function paintWoodDrifts(ctx, size) {
+  for (let i = 0; i < 8; i++) {
+    const cx = Math.random() * size;
+    const cy = Math.random() * size;
+    const rad = rand(size * 0.16, size * 0.5);
+    const tone = Math.random() > 0.45 ? '#8a4a22' : '#241008';
+    const patch = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
+    patch.addColorStop(0, rgba(tone, rand(0.05, 0.13)));
+    patch.addColorStop(1, rgba(tone, 0));
+    ctx.fillStyle = patch;
+    ctx.fillRect(0, 0, size, size);
+  }
+}
+
+function paintWoodUndulation(ctx, size) {
+  for (let i = 0; i < 28; i++) {
+    const y = Math.random() * size;
+    const bandH = rand(size * 0.01, size * 0.06);
+    const color = Math.random() > 0.5 ? '#ffffff' : '#000000';
+    const band = ctx.createLinearGradient(0, y - bandH, 0, y + bandH);
+    band.addColorStop(0, rgba(color, 0));
+    band.addColorStop(0.5, rgba(color, rand(0.02, 0.07)));
+    band.addColorStop(1, rgba(color, 0));
+    ctx.fillStyle = band;
+    ctx.fillRect(0, y - bandH, size, bandH * 2);
+  }
+}
+
+function paintLongWoodGrain(colorCtx, heightCtx, roughCtx, size, dark, light) {
+  for (let i = 0; i < 360; i++) {
+    const y0 = Math.random() * size;
+    const amp = rand(2, 26);
+    const freq = 1 + Math.floor(Math.random() * 3);
+    const phase = Math.random() * Math.PI * 2;
+    const jitter = rand(0.5, 3.2);
+    const isDark = Math.random() > 0.38;
+    const alpha = isDark ? rand(0.06, 0.24) : rand(0.03, 0.13);
+    const width = rand(0.6, 3.2);
+    const pts = grainPoints(size, y0, amp, freq, phase, jitter);
+    const offsets = edgeOffsets(size, y0, amp);
+
+    colorCtx.strokeStyle = isDark ? rgba(dark, alpha) : rgba(light, alpha * 0.9);
+    colorCtx.lineWidth = width;
+    colorCtx.lineCap = 'round';
+    for (const dy of offsets) strokePolyline(colorCtx, pts, dy);
+
+    heightCtx.strokeStyle = isDark ? rgba('#000000', alpha * 2.2) : rgba('#ffffff', alpha * 1.3);
+    heightCtx.lineWidth = width * 1.15;
+    heightCtx.lineCap = 'round';
+    for (const dy of offsets) strokePolyline(heightCtx, pts, dy);
+
+    roughCtx.strokeStyle = isDark
+      ? `rgba(191,191,191,${rand(0.28, 0.46).toFixed(3)})`
+      : `rgba(150,150,150,${rand(0.16, 0.30).toFixed(3)})`;
+    roughCtx.lineWidth = width * 1.2;
+    for (const dy of offsets) strokePolyline(roughCtx, pts, dy);
+  }
+}
+
+function paintFineWoodFibres(colorCtx, heightCtx, size, dark, light) {
+  for (let i = 0; i < 1500; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const len = rand(4, 28);
+    const ang = rand(-0.32, 0.32);
+    const dx = Math.cos(ang) * len;
+    const dy = Math.sin(ang) * len * 0.35;
+    const bright = Math.random() > 0.5;
+    const a = rand(0.02, 0.09);
+    colorCtx.strokeStyle = rgba(bright ? light : dark, a);
+    colorCtx.lineWidth = rand(0.5, 1.2);
+    colorCtx.beginPath();
+    colorCtx.moveTo(x, y);
+    colorCtx.lineTo(x + dx, y + dy);
+    colorCtx.stroke();
+
+    heightCtx.strokeStyle = rgba(bright ? '#ffffff' : '#000000', a * 1.7);
+    heightCtx.lineWidth = 1;
+    heightCtx.beginPath();
+    heightCtx.moveTo(x, y);
+    heightCtx.lineTo(x + dx, y + dy);
+    heightCtx.stroke();
+  }
+}
+
+function paintWoodCathedral(colorCtx, heightCtx, size, dark, light) {
+  for (let k = 0; k < 7; k++) {
+    const cx = Math.random() * size;
+    const cy = rand(size * 0.08, size * 0.92);
+    const rings = 7 + Math.floor(Math.random() * 8);
+    const tilt = rand(-0.25, 0.25);
+    const spreadX = rand(16, 32);
+    const spreadY = rand(8, 17);
+    for (let i = 0; i < rings; i++) {
+      const rx = 22 + i * spreadX;
+      const ry = 8 + i * spreadY;
+      const alpha = rand(0.04, 0.13);
+      const isDarkArc = i % 2 === 0;
+      const a0 = Math.PI * 0.06;
+      const a1 = Math.PI * 0.94;
+
+      colorCtx.strokeStyle = rgba(isDarkArc ? dark : light, alpha);
+      colorCtx.lineWidth = rand(1.4, 4.6);
+      colorCtx.beginPath();
+      colorCtx.ellipse(cx, cy, rx, ry, tilt, a0, a1);
+      colorCtx.stroke();
+
+      heightCtx.strokeStyle = rgba(isDarkArc ? '#000000' : '#ffffff', alpha * 2.2);
+      heightCtx.lineWidth = rand(1.6, 5);
+      heightCtx.beginPath();
+      heightCtx.ellipse(cx, cy, rx, ry, tilt, a0, a1);
+      heightCtx.stroke();
+    }
+  }
+}
+
+function paintWoodKnots(colorCtx, heightCtx, size, dark) {
+  for (let k = 0; k < 5; k++) {
+    const cx = Math.random() * size;
+    const cy = Math.random() * size;
+    const rad = rand(5, 16);
+    const colorGradient = colorCtx.createRadialGradient(cx, cy, 0, cx, cy, rad);
+    colorGradient.addColorStop(0, rgba(dark, 0.85));
+    colorGradient.addColorStop(0.55, rgba(dark, 0.35));
+    colorGradient.addColorStop(1, rgba(dark, 0));
+    colorCtx.fillStyle = colorGradient;
+    colorCtx.beginPath();
+    colorCtx.arc(cx, cy, rad, 0, Math.PI * 2);
+    colorCtx.fill();
+
+    const heightGradient = heightCtx.createRadialGradient(cx, cy, 0, cx, cy, rad);
+    heightGradient.addColorStop(0, rgba('#000000', 0.55));
+    heightGradient.addColorStop(0.6, rgba('#000000', 0.2));
+    heightGradient.addColorStop(1, rgba('#000000', 0));
+    heightCtx.fillStyle = heightGradient;
+    heightCtx.beginPath();
+    heightCtx.arc(cx, cy, rad, 0, Math.PI * 2);
+    heightCtx.fill();
+
+    for (let ring = 1; ring <= 3; ring++) {
+      colorCtx.strokeStyle = rgba(dark, 0.16);
+      colorCtx.lineWidth = rand(1, 2.4);
+      colorCtx.beginPath();
+      colorCtx.ellipse(cx, cy, rad * (1 + ring * 0.35), rad * (0.8 + ring * 0.28), rand(-0.3, 0.3), 0, Math.PI * 2);
+      colorCtx.stroke();
+    }
+  }
+}
+
+function paintWoodRayFlecks(colorCtx, heightCtx, size) {
+  for (let i = 0; i < 1100; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const len = rand(3, 13);
+    const a = rand(0.015, 0.07);
+    colorCtx.strokeStyle = rgba('#c8863f', a);
+    colorCtx.lineWidth = rand(0.5, 1.1);
+    colorCtx.beginPath();
+    colorCtx.moveTo(x, y);
+    colorCtx.lineTo(x + len, y + rand(-1, 1));
+    colorCtx.stroke();
+
+    heightCtx.strokeStyle = rgba('#ffffff', a * 1.4);
+    heightCtx.lineWidth = 0.8;
+    heightCtx.beginPath();
+    heightCtx.moveTo(x, y);
+    heightCtx.lineTo(x + len, y + rand(-1, 1));
+    heightCtx.stroke();
+  }
 }
 
 /**
@@ -217,18 +396,7 @@ export function createWoodTextures({
   c.fillRect(0, 0, size, size);
 
   // large, very soft tonal drifts: keeps the board from reading as one tint
-  for (let i = 0; i < 8; i++) {
-    const cx = Math.random() * size;
-    const cy = Math.random() * size;
-    const rad = rand(size * 0.16, size * 0.5);
-    const warm = Math.random() > 0.45;
-    const tone = warm ? '#8a4a22' : '#241008';
-    const patch = c.createRadialGradient(cx, cy, 0, cx, cy, rad);
-    patch.addColorStop(0, rgba(tone, rand(0.05, 0.13)));
-    patch.addColorStop(1, rgba(tone, 0));
-    c.fillStyle = patch;
-    c.fillRect(0, 0, size, size);
-  }
+  paintWoodDrifts(c, size);
 
   // height + roughness bases
   h.fillStyle = '#808080';
@@ -239,159 +407,22 @@ export function createWoodTextures({
   // gentle surface undulation — a planed board is never dead flat. This is
   // what makes the normal map catch the pendant lamp instead of reading as
   // painted-on stripes.
-  for (let i = 0; i < 28; i++) {
-    const y = Math.random() * size;
-    const bandH = rand(size * 0.01, size * 0.06);
-    const up = Math.random() > 0.5;
-    const band = h.createLinearGradient(0, y - bandH, 0, y + bandH);
-    band.addColorStop(0, rgba(up ? '#ffffff' : '#000000', 0));
-    band.addColorStop(0.5, rgba(up ? '#ffffff' : '#000000', rand(0.02, 0.07)));
-    band.addColorStop(1, rgba(up ? '#ffffff' : '#000000', 0));
-    h.fillStyle = band;
-    h.fillRect(0, y - bandH, size, bandH * 2);
-  }
+  paintWoodUndulation(h, size);
 
   // ---- long grain: fibres as grooves, a few ridges sitting proud ----
-  const lines = 360;
-  for (let i = 0; i < lines; i++) {
-    const y0 = Math.random() * size;
-    const amp = rand(2, 26);
-    // whole cycles per tile -> the grain matches itself on the x seam
-    const freq = 1 + Math.floor(Math.random() * 3);
-    const phase = Math.random() * Math.PI * 2;
-    const jitter = rand(0.5, 3.2);
-    const isDark = Math.random() > 0.38;
-    const alpha = isDark ? rand(0.06, 0.24) : rand(0.03, 0.13);
-    const width = rand(0.6, 3.2);
-    const pts = grainPoints(size, y0, amp, freq, phase, jitter);
-    const offsets = edgeOffsets(size, y0, amp);
-
-    c.strokeStyle = isDark ? rgba(dark, alpha) : rgba(light, alpha * 0.9);
-    c.lineWidth = width;
-    c.lineCap = 'round';
-    for (const dy of offsets) strokePolyline(c, pts, dy);
-
-    h.strokeStyle = isDark ? rgba('#000000', alpha * 2.2) : rgba('#ffffff', alpha * 1.3);
-    h.lineWidth = width * 1.15;
-    h.lineCap = 'round';
-    for (const dy of offsets) strokePolyline(h, pts, dy);
-
-    // grain grooves read a touch rougher than the planed surface (~0.75),
-    // the proud ridges slightly smoother, with per-line variation
-    r.strokeStyle = isDark
-      ? `rgba(191,191,191,${rand(0.28, 0.46).toFixed(3)})`
-      : `rgba(150,150,150,${rand(0.16, 0.30).toFixed(3)})`;
-    r.lineWidth = width * 1.2;
-    for (const dy of offsets) strokePolyline(r, pts, dy);
-  }
+  paintLongWoodGrain(c, h, r, size, dark, light);
 
   // ---- fine interlocked lines: short cross-grain fibres ----
-  for (let i = 0; i < 1500; i++) {
-    const x = Math.random() * size;
-    const y = Math.random() * size;
-    const len = rand(4, 28);
-    const ang = rand(-0.32, 0.32);
-    const dx = Math.cos(ang) * len;
-    const dy = Math.sin(ang) * len * 0.35;
-    const bright = Math.random() > 0.5;
-    const a = rand(0.02, 0.09);
-    c.strokeStyle = rgba(bright ? light : dark, a);
-    c.lineWidth = rand(0.5, 1.2);
-    c.beginPath();
-    c.moveTo(x, y);
-    c.lineTo(x + dx, y + dy);
-    c.stroke();
-
-    h.strokeStyle = rgba(bright ? '#ffffff' : '#000000', a * 1.7);
-    h.lineWidth = 1;
-    h.beginPath();
-    h.moveTo(x, y);
-    h.lineTo(x + dx, y + dy);
-    h.stroke();
-  }
+  paintFineWoodFibres(c, h, size, dark, light);
 
   // ---- cathedral figure: nested arcs opening along the grain ----
-  for (let k = 0; k < 7; k++) {
-    const cx = Math.random() * size;
-    const cy = rand(size * 0.08, size * 0.92);
-    const rings = 7 + Math.floor(Math.random() * 8);
-    const tilt = rand(-0.25, 0.25);
-    const spreadX = rand(16, 32);
-    const spreadY = rand(8, 17);
-    for (let i = 0; i < rings; i++) {
-      const rx = 22 + i * spreadX;
-      const ry = 8 + i * spreadY;
-      const alpha = rand(0.04, 0.13);
-      const isDarkArc = i % 2 === 0;
-      const a0 = Math.PI * 0.06;
-      const a1 = Math.PI * 0.94;
-
-      c.strokeStyle = rgba(isDarkArc ? dark : light, alpha);
-      c.lineWidth = rand(1.4, 4.6);
-      c.beginPath();
-      c.ellipse(cx, cy, rx, ry, tilt, a0, a1);
-      c.stroke();
-
-      h.strokeStyle = rgba(isDarkArc ? '#000000' : '#ffffff', alpha * 2.2);
-      h.lineWidth = rand(1.6, 5);
-      h.beginPath();
-      h.ellipse(cx, cy, rx, ry, tilt, a0, a1);
-      h.stroke();
-    }
-  }
+  paintWoodCathedral(c, h, size, dark, light);
 
   // ---- knots: a dark pit with rings around it, pressed into the height ----
-  for (let k = 0; k < 5; k++) {
-    const cx = Math.random() * size;
-    const cy = Math.random() * size;
-    const rad = rand(5, 16);
-    const kg = c.createRadialGradient(cx, cy, 0, cx, cy, rad);
-    kg.addColorStop(0, rgba(dark, 0.85));
-    kg.addColorStop(0.55, rgba(dark, 0.35));
-    kg.addColorStop(1, rgba(dark, 0));
-    c.fillStyle = kg;
-    c.beginPath();
-    c.arc(cx, cy, rad, 0, Math.PI * 2);
-    c.fill();
-
-    const hg = h.createRadialGradient(cx, cy, 0, cx, cy, rad);
-    hg.addColorStop(0, rgba('#000000', 0.55));
-    hg.addColorStop(0.6, rgba('#000000', 0.2));
-    hg.addColorStop(1, rgba('#000000', 0));
-    h.fillStyle = hg;
-    h.beginPath();
-    h.arc(cx, cy, rad, 0, Math.PI * 2);
-    h.fill();
-
-    for (let ring = 1; ring <= 3; ring++) {
-      c.strokeStyle = rgba(dark, 0.16);
-      c.lineWidth = rand(1, 2.4);
-      c.beginPath();
-      c.ellipse(cx, cy, rad * (1 + ring * 0.35), rad * (0.8 + ring * 0.28), rand(-0.3, 0.3), 0, Math.PI * 2);
-      c.stroke();
-    }
-  }
+  paintWoodKnots(c, h, size, dark);
 
   // ---- faint ray flecks: thin bright dashes of quartersawn figure ----
-  for (let i = 0; i < 1100; i++) {
-    const x = Math.random() * size;
-    const y = Math.random() * size;
-    const len = rand(3, 13);
-    const a = rand(0.015, 0.07);
-    c.strokeStyle = rgba('#c8863f', a);
-    c.lineWidth = rand(0.5, 1.1);
-    c.beginPath();
-    c.moveTo(x, y);
-    c.lineTo(x + len, y + rand(-1, 1));
-    c.stroke();
-
-    h.strokeStyle = rgba('#ffffff', a * 1.4);
-    h.lineWidth = 0.8;
-    h.beginPath();
-    h.moveTo(x, y);
-    h.lineTo(x + len, y + rand(-1, 1));
-    h.stroke();
-  }
+  paintWoodRayFlecks(c, h, size);
 
   addNoise(c, size, 14);
   addNoise(r, size, 22);
@@ -402,7 +433,7 @@ export function createWoodTextures({
   // sheet) and low-pass the height field before the Sobel pass. Crisp
   // high-frequency normals plus a glossy clearcoat produced per-pixel specular
   // fireflies (the little blue/yellow dots flickering along the rails).
-  const normalSize = Math.max(128, size >> 2);
+  const normalSize = Math.max(128, Math.trunc(size / 4));
   const heightSmall = makeCanvas(normalSize);
   const hs = heightSmall.getContext('2d');
   hs.imageSmoothingEnabled = true;
@@ -705,9 +736,13 @@ function paintEmissive(ctx, spec, value, size) {
  * Values are laid out so opposite faces sum to seven.
  */
 export function createDiceTextures(setIndex = 0, { size = 512 } = {}) {
+  const numericSetIndex = Number(setIndex);
+  const integerSetIndex = Number.isFinite(numericSetIndex)
+    ? Math.trunc(numericSetIndex)
+    : 0;
   const index = typeof setIndex === 'string'
     ? Math.max(0, DICE_SET_SPECS.findIndex((s) => s.id === setIndex))
-    : Math.max(0, Math.min(DICE_SET_SPECS.length - 1, setIndex | 0));
+    : Math.max(0, Math.min(DICE_SET_SPECS.length - 1, integerSetIndex));
   const spec = DICE_SET_SPECS[index];
   const key = `${spec.id}:${size}`;
   if (diceCache.has(key)) return diceCache.get(key);

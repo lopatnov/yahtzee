@@ -35,11 +35,11 @@ let started = false;
 function createFallbackTable() {
   const values = [1, 1, 1, 1, 1];
   const held = [false, false, false, false, false];
-  const listeners = [];
   return {
     values,
     held,
     isRolling: false,
+    firstRender: Promise.resolve(),
     async roll() {
       this.isRolling = true;
       await new Promise((resolve) => setTimeout(resolve, 350));
@@ -57,9 +57,6 @@ function createFallbackTable() {
     },
     isHeld(index) {
       return held[index];
-    },
-    onDieClick(cb) {
-      listeners.push(cb);
     },
     setInteractive() {},
     highlightDice() {},
@@ -125,54 +122,86 @@ function queueViewInset() {
     typeof requestAnimationFrame === 'function' ? requestAnimationFrame(run) : setTimeout(run, 16);
 }
 
+function waitForPaint() {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame !== 'function') {
+      setTimeout(resolve, 0);
+      return;
+    }
+    requestAnimationFrame(() => requestAnimationFrame(resolve));
+  });
+}
+
 async function startGame(players) {
   if (started) return;
   started = true;
 
   audio.unlock();
 
-  document.getElementById('setup')?.classList.add('hidden');
-  document.getElementById('hud')?.classList.remove('hidden');
-  document.getElementById('scorecard')?.classList.remove('hidden');
+  try {
+    await waitForPaint();
 
-  const stage = ensureTable();
-  updateViewInset();
-  window.addEventListener('resize', queueViewInset);
-  window.addEventListener('orientationchange', queueViewInset);
-  if (typeof ResizeObserver !== 'undefined' && document.getElementById('scorecard')) {
-    new ResizeObserver(() => queueViewInset()).observe(document.getElementById('scorecard'));
+    const setup = document.getElementById('setup');
+    const stageContainer = document.getElementById('stage');
+    stageContainer?.classList.add('is-loading');
+    setup?.classList.add('hidden');
+
+    await waitForPaint();
+
+    const stage = ensureTable();
+    await stage.firstRender;
+    await waitForPaint();
+
+    // Clicking a die toggles "held" — only after the first roll of the turn.
+    game = new Game({ table: stage, players, fast });
+    window.__yahtzee.game = game;
+
+    if (typeof stage.onDieClick === 'function') {
+      stage.onDieClick((index) => {
+        if (game?.phase !== 'playing' || game.busy) return;
+        const player = game.current;
+        if (!player || player.isBot) return;
+        // Allow unholding a die even when game.dice is null (e.g. after scoring).
+        // New holds require dice to exist (first throw must happen first).
+        // New holds need a roll first; unholding is always allowed.
+        if (!game.dice && !stage.isHeld(index)) return;
+        audio.unlock();
+        audio.click();
+        stage.toggleHeld(index);
+        game.render();
+      });
+    }
+
+    // Clicking the cup starts a roll (same behaviour as #roll-btn)
+    if (typeof stage.onCupClick === 'function') {
+      stage.onCupClick(() => {
+        if (game && !game.busy && game.phase === 'playing' && game.current && !game.current.isBot && game.rollsLeft > 0 && !stage.isRolling) {
+          game.humanRoll().catch((error) => console.warn('[yahtzee] human roll failed', error));
+        }
+      });
+    }
+
+    const gameStart = game.start();
+    updateViewInset();
+    window.addEventListener('resize', queueViewInset);
+    window.addEventListener('orientationchange', queueViewInset);
+    if (typeof ResizeObserver !== 'undefined' && document.getElementById('scorecard')) {
+      new ResizeObserver(() => queueViewInset()).observe(document.getElementById('scorecard'));
+    }
+
+    stageContainer?.classList.remove('is-loading');
+    await gameStart;
+  } catch (error) {
+    started = false;
+    if (typeof table?.dispose === 'function') table.dispose();
+    table = null;
+    window.__yahtzee.table = null;
+    document.getElementById('setup')?.classList.remove('hidden');
+    document.getElementById('hud')?.classList.add('hidden');
+    document.getElementById('scorecard')?.classList.add('hidden');
+    document.getElementById('stage')?.classList.remove('is-loading');
+    throw error;
   }
-
-  // Clicking a die toggles "held" — only after the first roll of the turn.
-  game = new Game({ table: stage, players, fast });
-  window.__yahtzee.game = game;
-
-  if (typeof stage.onDieClick === 'function') {
-    stage.onDieClick((index) => {
-      if (!game || game.phase !== 'playing' || game.busy) return;
-      const player = game.current;
-      if (!player || player.isBot) return;
-      // Allow unholding a die even when game.dice is null (e.g. after scoring).
-      // New holds require dice to exist (first throw must happen first).
-      // New holds need a roll first; unholding is always allowed.
-      if (!game.dice && !stage.isHeld(index)) return;
-      audio.unlock();
-      audio.click();
-      stage.toggleHeld(index);
-      game.render();
-    });
-  }
-
-  // Clicking the cup starts a roll (same behaviour as #roll-btn)
-  if (typeof stage.onCupClick === 'function') {
-    stage.onCupClick(() => {
-      if (game && !game.busy && game.phase === 'playing' && game.current && !game.current.isBot && game.rollsLeft > 0 && !stage.isRolling) {
-        game.humanRoll();
-      }
-    });
-  }
-
-  await game.start();
 }
 
 const setupEl = document.getElementById('setup');

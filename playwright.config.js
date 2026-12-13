@@ -19,6 +19,7 @@ export default defineConfig({
   expect: { timeout: 20_000 },
   use: {
     baseURL: 'http://127.0.0.1:8000',
+    locale: 'ru-RU',
     // A smaller viewport keeps the software WebGL renderer (swiftshader) fast
     // enough for a whole bot game to finish inside the test timeout.
     viewport: { width: 880, height: 600 },

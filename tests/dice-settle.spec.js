@@ -347,6 +347,102 @@ test("every loose die settles flat, on the felt, clear of dice and cup", async (
 	expect(violations, violations.join("\n")).toEqual([]);
 });
 
+test("unholding restores the die's prior position without overlapping another die", async ({
+	page,
+}) => {
+	test.setTimeout(180_000);
+
+	await startGame(page, true);
+	await rollOnce(page);
+	await page.evaluate(() => {
+		const table = window.__yahtzee.table;
+		const positions = [
+			[0, 0.5, -2.5],
+			[-3, 0.5, 0],
+			[0, 0.5, 0],
+			[3, 0.5, 0],
+			[0, 0.5, 2.5],
+		];
+
+		for (const [index, [x, y, z]] of positions.entries()) {
+			const die = table._dice[index];
+			die.body.position.set(x, y, z);
+			die.body.velocity.setZero();
+			die.body.angularVelocity.setZero();
+			die.body.aabbNeedsUpdate = true;
+			die.body.sleep();
+			table._syncMesh(die);
+		}
+	});
+
+	const finishAnimation = async () => {
+		await page.evaluate(() => {
+			const table = window.__yahtzee.table;
+			table._finishAnim(table._dice[0]);
+		});
+	};
+	const original = await page.evaluate(() => {
+		const table = window.__yahtzee.table;
+		const die = table._dice[0];
+		return {
+			x: die.mesh.position.x,
+			y: die.mesh.position.y,
+			z: die.mesh.position.z,
+		};
+	});
+
+	await page.evaluate(() => window.__yahtzee.table.setHeld(0, true));
+	await finishAnimation();
+	await page.evaluate(() => window.__yahtzee.table.setHeld(0, false));
+	await finishAnimation();
+	const firstReturn = await page.evaluate(() => {
+		const die = window.__yahtzee.table._dice[0];
+		return {
+			x: die.mesh.position.x,
+			y: die.mesh.position.y,
+			z: die.mesh.position.z,
+		};
+	});
+
+	await page.evaluate(() => window.__yahtzee.table.setHeld(0, true));
+	await finishAnimation();
+	await page.evaluate(() => {
+		const table = window.__yahtzee.table;
+		const die = table._dice[0];
+		const blocker = table._dice[1];
+		const blockedPosition = die.heldPosition;
+		blocker.body.position.set(blockedPosition.x, 0.5, blockedPosition.z);
+		blocker.body.velocity.setZero();
+		blocker.body.angularVelocity.setZero();
+		blocker.body.sleep();
+		table._syncMesh(blocker);
+		table.setHeld(0, false);
+	});
+	await finishAnimation();
+
+	const result = await page.evaluate(() => {
+		const table = window.__yahtzee.table;
+		return {
+			held: table.held[0],
+			inWorld: table._dice[0].inWorld,
+		};
+	});
+
+	expect(firstReturn.x).toBeCloseTo(original.x, 5);
+	expect(firstReturn.y).toBeCloseTo(original.y, 4);
+	expect(firstReturn.z).toBeCloseTo(original.z, 5);
+	expect(result.held).toBe(false);
+	expect(result.inWorld).toBe(true);
+
+	const geometry = await readGeometry(page);
+	const returned = geometry.dice[0];
+	const blocker = geometry.dice[1];
+	expect(
+		Math.hypot(returned.x - original.x, returned.z - original.z),
+	).toBeGreaterThan(0.1);
+	expect(penetrationDepth(returned, blocker)).toBe(0);
+});
+
 test("dice stay inside the cup shell below the rim while the cup is shaken", async ({
 	page,
 }) => {

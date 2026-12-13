@@ -17,6 +17,7 @@
  *   table.celebrate()
  *   table.setTimeScale(1..4)
  *   table.setViewInset(rightPx)     // slide the view left of an overlay panel
+ *   table.firstRender               -> Promise<void>
  *   table.values                    -> number[5]
  *   table.isRolling                 -> boolean
  *   table.dispose()
@@ -107,7 +108,11 @@ const FIXED_STEP = 1 / 120;
 // the rim — standing on an edge, with no value on top.
 const FLAT_DOT = 0.999;
 
-const clamp = (v, min, max) => (v < min ? min : v > max ? max : v);
+const clamp = (v, min, max) => {
+  if (v < min) return min;
+  if (v > max) return max;
+  return v;
+};
 const rand = (min, max) => min + Math.random() * (max - min);
 const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
@@ -155,6 +160,12 @@ export class DiceTable {
     this._last = 0;
     this._celebrateT = 0;
     this._disposed = false;
+    this._resolveFirstRender = null;
+    this._rejectFirstRender = null;
+    this.firstRender = new Promise((resolve, reject) => {
+      this._resolveFirstRender = resolve;
+      this._rejectFirstRender = reject;
+    });
     this._pointerInside = false;
     this._viewInset = 0;
     this._pointerDown = { x: 0, y: 0, t: 0 };
@@ -613,7 +624,19 @@ export class DiceTable {
       body.addEventListener('collide', (event) => this._onCollide(i, event));
       this.world.addBody(body);
 
-      this._dice.push({ mesh, body, held: false, anim: null, index: i, cup: false, inWorld: true });
+      this._dice.push({
+        mesh,
+        body,
+        held: false,
+        heldPosition: null,
+        heldQuaternion: null,
+        returnTarget: null,
+        returnQuaternion: null,
+        anim: null,
+        index: i,
+        cup: false,
+        inWorld: true,
+      });
     }
 
     // rest in a neat row, asleep, showing their faces
@@ -624,7 +647,7 @@ export class DiceTable {
   }
 
   _materialsFor(setIndex, dieIndex) {
-    const key = setIndex | 0;
+    const key = Math.trunc(setIndex);
     let perDie = this._materials.get(key);
     if (!perDie) {
       perDie = [];
@@ -1021,7 +1044,7 @@ export class DiceTable {
    * pairwise distance ≥ 1.15, all inside felt bounds, y ≈ 1.2, ≥ 1.4 from cup.
    * Every die gets a genuinely random orientation and a strong tumble, otherwise
    * the rest-row orientation from _buildDice would survive the whole roll.
-   * Cup retreats immediately to clear the landing zone.
+   * The cup starts a smooth retreat as soon as the dice are released.
    */
   _releaseDice() {
     const cup = this._cup;
@@ -1052,7 +1075,7 @@ export class DiceTable {
       // Ensure ≥ 1.4 units from cup rest position
       const dx = p.x - cup.rest.x;
       const dz = p.z - cup.rest.z;
-      const distFromCup = Math.sqrt(dx * dx + dz * dz);
+      const distFromCup = Math.hypot(dx, dz);
       if (distFromCup < 1.4) {
         const pushAngle = Math.atan2(dz, dx);
         p.x += Math.cos(pushAngle) * (1.4 - distFromCup + 0.2);
@@ -1060,12 +1083,6 @@ export class DiceTable {
       }
       spawns.push(p);
     }
-
-    // Immediately move cup away from the pour point toward its rest position
-    // so it clears the landing zone fast (≥ 1.2 units from any die within 150 ms)
-    const retreatDir = new THREE.Vector3().subVectors(cup.rest, group.position).normalize();
-    group.position.add(retreatDir.multiplyScalar(2.5));
-    group.position.y = Math.max(group.position.y, cup.rest.y + 0.8);
 
     // Rim-relative "towards the table centre" direction, plus the spawn angle of
     // each die, so every die is thrown inward but with its own random spread.
@@ -1243,7 +1260,10 @@ export class DiceTable {
       group.updateMatrixWorld(true);
       if (!cup.released) {
         this._placeDiceInSlots(cup, used, 0.04 * e, 0.5 * (1 - e));
-        if (t >= 0.62) this._releaseDice();
+        if (t >= 0.62) {
+          this._releaseDice();
+          this._enterCupPhase('back');
+        }
       }
       return;
     }
@@ -1327,7 +1347,7 @@ export class DiceTable {
     return !!this._held[i];
   }
 
-  /** Send every held die back to the table. Resolves when they landed. */
+  /** Return held dice to their previous table positions. */
   resetHeld() {
     const pending = [];
     for (let i = 0; i < 5; i++) {
@@ -1340,6 +1360,147 @@ export class DiceTable {
     }
     if (!pending.length) return Promise.resolve();
     return Promise.all(pending).then(() => undefined);
+  }
+
+  _findReturnPosition(index, preferred, quaternion) {
+    const bounds = { x: FELT_W / 2 - 0.7, z: FELT_D / 2 - 0.7 };
+    const axes = this._returnBoxAxes(quaternion);
+    const occupied = this._collectReturnObstacles(index);
+
+    if (this._canPlaceReturnDie(preferred.x, preferred.z, bounds, axes, occupied)) {
+      return new THREE.Vector3(preferred.x, HALF, preferred.z);
+    }
+
+    return this._findNearbyReturnPosition(index, preferred, bounds, axes, occupied);
+  }
+
+  _collectReturnObstacles(index) {
+    const occupied = [];
+    for (let i = 0; i < this._dice.length; i++) {
+      if (i === index) continue;
+      const obstacle = this._getReturnObstacle(this._dice[i]);
+      if (obstacle) occupied.push(obstacle);
+    }
+    return occupied;
+  }
+
+  _getReturnObstacle(die) {
+    if (die.cup) return null;
+
+    let position;
+    let quaternion;
+    if (die.held) {
+      position = die.heldPosition;
+      quaternion = die.heldQuaternion;
+    } else if (die.returnTarget && die.returnQuaternion) {
+      position = die.returnTarget;
+      quaternion = die.returnQuaternion;
+    } else if (die.inWorld !== false) {
+      position = new THREE.Vector3(die.body.position.x, die.body.position.y, die.body.position.z);
+      quaternion = new THREE.Quaternion(
+        die.body.quaternion.x,
+        die.body.quaternion.y,
+        die.body.quaternion.z,
+        die.body.quaternion.w,
+      );
+    }
+
+    if (!position || !quaternion) return null;
+    return { position, axes: this._returnBoxAxes(quaternion) };
+  }
+
+  _canPlaceReturnDie(x, z, bounds, axes, occupied) {
+    if (Math.abs(x) > bounds.x || Math.abs(z) > bounds.z) return false;
+    if (Math.hypot(x - CUP_REST.x, z - CUP_REST.z) < 1.35) return false;
+
+    const position = new THREE.Vector3(x, HALF, z);
+    return occupied.every(
+      (other) => !this._returnBoxesOverlap(position, axes, other.position, other.axes),
+    );
+  }
+
+  _findNearbyReturnPosition(index, preferred, bounds, axes, occupied) {
+    const step = 0.2;
+    const directions = 24;
+    const maxRadius = Math.hypot(FELT_W, FELT_D);
+    for (let radius = step; radius <= maxRadius; radius += step) {
+      for (let i = 0; i < directions; i++) {
+        const angle = (i / directions) * Math.PI * 2;
+        const x = preferred.x + Math.cos(angle) * radius;
+        const z = preferred.z + Math.sin(angle) * radius;
+        if (this._canPlaceReturnDie(x, z, bounds, axes, occupied)) {
+          return new THREE.Vector3(x, HALF, z);
+        }
+      }
+    }
+
+    throw new Error(`No collision-free return position for die ${index}`);
+  }
+
+  _returnBoxAxes(quaternion) {
+    return [
+      new THREE.Vector3(1, 0, 0).applyQuaternion(quaternion),
+      new THREE.Vector3(0, 1, 0).applyQuaternion(quaternion),
+      new THREE.Vector3(0, 0, 1).applyQuaternion(quaternion),
+    ];
+  }
+
+  _returnBoxesOverlap(positionA, axesA, positionB, axesB) {
+    const deltaX = positionB.x - positionA.x;
+    const deltaZ = positionB.z - positionA.z;
+    for (let i = 0; i < 6; i++) {
+      const axes = i < 3 ? axesA : axesB;
+      const edge = axes[i % 3];
+      const axisX = -edge.z;
+      const axisZ = edge.x;
+      const length = Math.hypot(axisX, axisZ);
+      if (length < 1e-6) continue;
+
+      const nx = axisX / length;
+      const nz = axisZ / length;
+      let radiusA = 0;
+      let radiusB = 0;
+      for (const item of axesA) {
+        radiusA += 0.5 * Math.abs(nx * item.x + nz * item.z);
+      }
+      for (const item of axesB) {
+        radiusB += 0.5 * Math.abs(nx * item.x + nz * item.z);
+      }
+      if (Math.abs(nx * deltaX + nz * deltaZ) >= radiusA + radiusB + 0.02) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  _returnDieToTable(die, target, quaternion, done) {
+    die.returnTarget = target.clone();
+    die.returnQuaternion = quaternion.clone();
+    this._animateDie(die, target, quaternion, 0.42, 0.95, () => {
+      this._placeDieOnTable(die);
+      die.heldPosition = null;
+      die.heldQuaternion = null;
+      die.returnTarget = null;
+      die.returnQuaternion = null;
+      if (typeof done === 'function') done();
+    });
+  }
+
+  _placeDieOnTable(die) {
+    const body = die.body;
+    body.position.set(die.mesh.position.x, HALF, die.mesh.position.z);
+    body.quaternion.set(
+      die.mesh.quaternion.x,
+      die.mesh.quaternion.y,
+      die.mesh.quaternion.z,
+      die.mesh.quaternion.w,
+    );
+    body.velocity.setZero();
+    body.angularVelocity.setZero();
+    body.force.setZero();
+    body.torque.setZero();
+    this._attachBody(die);
+    body.sleep();
   }
 
   /**
@@ -1362,33 +1523,24 @@ export class DiceTable {
       if (typeof done === 'function') done();
       return;
     }
-    const val = this._topValue(die.mesh.quaternion);
+    this._finishAnim(die);
     this._held[i] = wanted;
     die.held = wanted;
 
     if (wanted) {
+      die.heldPosition = die.mesh.position.clone();
+      die.heldQuaternion = die.mesh.quaternion.clone();
+      const val = this._topValue(die.mesh.quaternion);
       const target = new THREE.Vector3(this._slotX(i), TRAY_DIE_Y, TRAY_Z);
       this._animateDie(die, target, this._quatForValue(val), 0.42, 0.95, done);
       this._detachBody(die);
       return;
     }
 
-    const target = new THREE.Vector3(this._restX(i), HALF, REST_Z);
-    this._animateDie(die, target, this._quatForValue(val), 0.42, 0.95, () => {
-      const body = die.body;
-      body.position.set(die.mesh.position.x, HALF, die.mesh.position.z);
-      body.quaternion.set(
-        die.mesh.quaternion.x,
-        die.mesh.quaternion.y,
-        die.mesh.quaternion.z,
-        die.mesh.quaternion.w,
-      );
-      body.velocity.setZero();
-      body.angularVelocity.setZero();
-      this._attachBody(die);
-      body.sleep();
-      if (typeof done === 'function') done();
-    });
+    const preferred = die.heldPosition ?? die.mesh.position;
+    const quaternion = die.heldQuaternion ?? die.mesh.quaternion;
+    const target = this._findReturnPosition(i, preferred, quaternion);
+    this._returnDieToTable(die, target, quaternion, done);
   }
 
   /** Take a die out of the simulation (held dice, dice inside the cup). */
@@ -1508,7 +1660,7 @@ export class DiceTable {
     this._feltMat?.dispose();
     this._woodMat?.map?.dispose();
     this.renderer?.dispose();
-    if (canvas && canvas.parentNode) canvas.parentNode.removeChild(canvas);
+    canvas?.remove();
   }
 
   /* ---------------------------------------------------------------- */
@@ -1673,7 +1825,8 @@ export class DiceTable {
     // the frame rate, so let one frame advance more simulation time.
     const fast = this.timeScale > 1.5;
     const maxSteps = fast ? 48 : 12;
-    this._acc = Math.min(this._acc + scaled, fast ? 0.44 : 0.25);
+    const maxAccumulator = fast ? 0.44 : 0.25;
+    this._acc = Math.min(this._acc + scaled, maxAccumulator);
     let steps = 0;
     while (this._acc >= FIXED_STEP && steps < maxSteps) {
       this.world.step(FIXED_STEP);
@@ -1690,41 +1843,11 @@ export class DiceTable {
     if (this._cupBusy) return; // dice are still in the shaker
     this._rollTime += simDt;
 
-    // Hard containment guard: a loose die may never leave the field, and may
-    // never sink through the felt. Clamp it back before anything else runs.
-    const boundX = FELT_W / 2 - 0.7;
-    const boundZ = FELT_D / 2 - 0.7;
-    for (let i = 0; i < 5; i++) {
-      if (this._held[i]) continue;
-      const die = this._dice[i];
-      if (die.cup || die.inWorld === false) continue;
-      const body = die.body;
-      if (body.position.x > boundX || body.position.x < -boundX) {
-        body.position.x = clamp(body.position.x, -boundX, boundX);
-        body.velocity.x *= -0.35;
-      }
-      if (body.position.z > boundZ || body.position.z < -boundZ) {
-        body.position.z = clamp(body.position.z, -boundZ, boundZ);
-        body.velocity.z *= -0.35;
-      }
-      if (body.position.y < 0.4) {
-        body.position.y = HALF;
-        if (body.velocity.y < 0) body.velocity.y = 0;
-      }
-    }
+    this._containLooseDice();
 
     if (this._fixes.length) return; // waiting for the anti-stuck snap
 
-    let moving = false;
-    for (let i = 0; i < 5; i++) {
-      if (this._held[i] || this._dice[i].cup) continue;
-      const body = this._dice[i].body;
-      if (body.velocity.lengthSquared() > 0.05 || body.angularVelocity.lengthSquared() > 0.22) {
-        moving = true;
-        break;
-      }
-    }
-    if (moving) this._stillTime = 0;
+    if (this._hasMovingLooseDice()) this._stillTime = 0;
     else this._stillTime += simDt;
 
     if (!this._fixStarted && this._rollTime > 3.5) {
@@ -1749,6 +1872,42 @@ export class DiceTable {
     }
   }
 
+  _containLooseDice() {
+    // Hard containment guard: a loose die may never leave the field, and may
+    // never sink through the felt.
+    const boundX = FELT_W / 2 - 0.7;
+    const boundZ = FELT_D / 2 - 0.7;
+    for (let i = 0; i < 5; i++) {
+      if (this._held[i]) continue;
+      const die = this._dice[i];
+      if (die.cup || die.inWorld === false) continue;
+      const body = die.body;
+      if (body.position.x > boundX || body.position.x < -boundX) {
+        body.position.x = clamp(body.position.x, -boundX, boundX);
+        body.velocity.x *= -0.35;
+      }
+      if (body.position.z > boundZ || body.position.z < -boundZ) {
+        body.position.z = clamp(body.position.z, -boundZ, boundZ);
+        body.velocity.z *= -0.35;
+      }
+      if (body.position.y < 0.4) {
+        body.position.y = HALF;
+        if (body.velocity.y < 0) body.velocity.y = 0;
+      }
+    }
+  }
+
+  _hasMovingLooseDice() {
+    for (let i = 0; i < 5; i++) {
+      if (this._held[i] || this._dice[i].cup) continue;
+      const body = this._dice[i].body;
+      if (body.velocity.lengthSquared() > 0.05 || body.angularVelocity.lengthSquared() > 0.22) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /**
    * Anti-stuck pass: every loose die is laid FLAT on the felt, resolved out of
    * its neighbours in XZ (a die leaning on another ends up standing on its edge,
@@ -1756,6 +1915,19 @@ export class DiceTable {
    * circle. The resolved positions become the start of the 0.32 s snap tween.
    */
   _beginFixes() {
+    const ids = this._getFixIds();
+    if (!ids.length) {
+      this._finishRoll();
+      return;
+    }
+
+    const px = ids.map((i) => this._dice[i].body.position.x);
+    const pz = ids.map((i) => this._dice[i].body.position.z);
+    this._resolveFixPositions(ids, px, pz);
+    this._buildFixTweens(ids, px, pz);
+  }
+
+  _getFixIds() {
     const ids = [];
     for (let i = 0; i < 5; i++) {
       if (this._held[i]) continue;
@@ -1763,17 +1935,10 @@ export class DiceTable {
       if (die.cup || die.inWorld === false) continue;
       ids.push(i);
     }
-    if (!ids.length) {
-      this._finishRoll();
-      return;
-    }
+    return ids;
+  }
 
-    // 1) candidate XZ positions, in the order the dice are drawn
-    const px = ids.map((i) => this._dice[i].body.position.x);
-    const pz = ids.map((i) => this._dice[i].body.position.z);
-
-    // 2) pairwise separation in XZ: two unit dice must be ≥ 1.0 apart on at
-    // least one axis, otherwise push them apart on the axis with the smaller gap
+  _resolveFixPositions(ids, px, pz) {
     for (let pass = 0; pass < 8; pass += 1) {
       let moved = false;
       for (let a = 0; a < ids.length; a += 1) {
@@ -1783,7 +1948,7 @@ export class DiceTable {
           const adx = Math.abs(dx);
           const adz = Math.abs(dz);
           if (adx >= 0.99 || adz >= 0.99) continue;
-          const push = (1.0 - (adx < adz ? adx : adz)) / 2 + 0.005;
+          const push = (1.0 - Math.min(adx, adz)) / 2 + 0.005;
           if (adx < adz) {
             const s = (dx < 0 ? -1 : 1) * push;
             px[a] -= s;
@@ -1799,7 +1964,6 @@ export class DiceTable {
       if (!moved) break;
     }
 
-    // 3) keep every die on the felt and away from the cup's resting spot
     const boundX = FELT_W / 2 - 0.7;
     const boundZ = FELT_D / 2 - 0.7;
     for (let k = 0; k < ids.length; k += 1) {
@@ -1814,8 +1978,9 @@ export class DiceTable {
         pz[k] = clamp(CUP_REST.z + Math.sin(angle) * 1.35, -boundZ, boundZ);
       }
     }
+  }
 
-    // 4) build the tweens: lay every die flat (toY = HALF, no stacking)
+  _buildFixTweens(ids, px, pz) {
     for (let k = 0; k < ids.length; k += 1) {
       const die = this._dice[ids[k]];
       const body = die.body;
@@ -1956,28 +2121,38 @@ export class DiceTable {
 
   _frame = (now) => {
     if (this._disposed) return;
-    this._raf = requestAnimationFrame(this._frame);
+    try {
+      this._raf = requestAnimationFrame(this._frame);
 
-    const raw = (now - this._last) / 1000;
-    this._last = now;
-    const dt = clamp(Number.isFinite(raw) ? raw : 0.016, 0.001, 0.05);
-    this._elapsed += dt;
+      const raw = (now - this._last) / 1000;
+      this._last = now;
+      const dt = clamp(Number.isFinite(raw) ? raw : 0.016, 0.001, 0.05);
+      this._elapsed += dt;
 
-    this._updateCameraIdle();
-    this._stepPhysics(dt);
-    this._updateAnims(dt);
-    this._syncAllMeshes();
-    this._updateDust(dt);
-    if (this.pub && typeof this.pub.update === 'function') this.pub.update(dt, this._elapsed);
-    this._updateCup(dt);
-    this.controls.update();
-    this.camera.updateMatrixWorld();
-    this._updateHover();
-    this._applyGlow();
-    this._updateHalos();
-    this._updateEffects(dt);
+      this._updateCameraIdle();
+      this._stepPhysics(dt);
+      this._updateAnims(dt);
+      this._syncAllMeshes();
+      this._updateDust(dt);
+      if (this.pub && typeof this.pub.update === 'function') this.pub.update(dt, this._elapsed);
+      this._updateCup(dt);
+      this.controls.update();
+      this.camera.updateMatrixWorld();
+      this._updateHover();
+      this._applyGlow();
+      this._updateHalos();
+      this._updateEffects(dt);
 
-    this.composer.render();
+      this.composer.render();
+      this._resolveFirstRender?.();
+      this._resolveFirstRender = null;
+      this._rejectFirstRender = null;
+    } catch (error) {
+      this._rejectFirstRender?.(error);
+      this._resolveFirstRender = null;
+      this._rejectFirstRender = null;
+      throw error;
+    }
   };
 
   /**
@@ -2005,29 +2180,7 @@ export class DiceTable {
 
   /** Update cup hover state (cursor + emissive highlight). */
   _updateHover() {
-    // First check cup hover
-    let cupHovered = false;
-    if (this._interactive && this._pointerInside && this._cup && !this._rolling) {
-      const canvas = this.renderer.domElement;
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width && rect.height) {
-        const ndc = new THREE.Vector2(
-          ((this._pointer.x / 2 + 0.5) * rect.width + rect.left - rect.left) / rect.width * 2 - 1,
-          (-this._pointer.y / 2 + 0.5) * -2 + 1,
-        );
-        // Reconstruct NDC from stored pointer
-        const px = ((this._pointer.x + 1) / 2) * rect.width;
-        const py = ((1 - this._pointer.y) / 2) * rect.height;
-        const ndc2 = new THREE.Vector2(
-          ((px - rect.left) / rect.width) * 2 - 1,
-          -((py - rect.top) / rect.height) * 2 + 1,
-        );
-        this.camera.updateMatrixWorld();
-        this._raycaster.setFromCamera(ndc2, this.camera);
-        const hits = this._raycaster.intersectObject(this._cup.group, true);
-        cupHovered = hits.length > 0;
-      }
-    }
+    const cupHovered = this._isCupHovered();
 
     if (cupHovered !== this._cupHovered) {
       this._cupHovered = cupHovered;
@@ -2040,21 +2193,44 @@ export class DiceTable {
       }
     }
 
-    // Then check die hover (only if not hovering cup)
-    if (!cupHovered) {
-      if (!this._interactive || !this._pointerInside) {
-        if (this._hover !== -1) this._setHover(-1);
-        return;
-      }
-      this._raycaster.setFromCamera(this._pointer, this.camera);
-      const meshes = this._dice.filter((d) => !d.cup).map((d) => d.mesh);
-      const hits = this._raycaster.intersectObjects(meshes, false);
-      const index = hits.length ? hits[0].object.userData.dieIndex : -1;
-      this._setHover(index);
-    } else {
-      // When hovering cup, clear die hover
-      if (this._hover !== -1) this._setHover(-1);
+    this._updateDieHover(cupHovered);
+  }
+
+  _isCupHovered() {
+    if (!this._interactive || !this._pointerInside || !this._cup || this._rolling) return false;
+    const canvas = this.renderer.domElement;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return false;
+
+    const px = ((this._pointer.x + 1) / 2) * rect.width;
+    const py = ((1 - this._pointer.y) / 2) * rect.height;
+    const ndc = new THREE.Vector2(
+      ((px - rect.left) / rect.width) * 2 - 1,
+      -((py - rect.top) / rect.height) * 2 + 1,
+    );
+    this.camera.updateMatrixWorld();
+    this._raycaster.setFromCamera(ndc, this.camera);
+    return this._raycaster.intersectObject(this._cup.group, true).length > 0;
+  }
+
+  _updateDieHover(cupHovered) {
+    if (cupHovered) {
+      this._clearDieHover();
+      return;
     }
+    if (!this._interactive || !this._pointerInside) {
+      this._clearDieHover();
+      return;
+    }
+    this._raycaster.setFromCamera(this._pointer, this.camera);
+    const meshes = this._dice.filter((d) => !d.cup).map((d) => d.mesh);
+    const hits = this._raycaster.intersectObjects(meshes, false);
+    const index = hits.length ? hits[0].object.userData.dieIndex : -1;
+    this._setHover(index);
+  }
+
+  _clearDieHover() {
+    if (this._hover !== -1) this._setHover(-1);
   }
 
   _setHover(index) {
@@ -2104,7 +2280,7 @@ export class DiceTable {
       for (const mat of mats) {
         if (!mat) continue;
         const base = mat.userData.baseEmissiveIntensity ?? 0.3;
-        if (held) {
+        if (held || (!highlighted && !hovered)) {
           mat.emissive.copy(mat.userData.baseEmissive || WHITE);
           mat.emissiveIntensity = base;
         } else if (highlighted) {
@@ -2113,9 +2289,6 @@ export class DiceTable {
         } else if (hovered) {
           mat.emissive.copy(WHITE);
           mat.emissiveIntensity = base + 0.18;
-        } else {
-          mat.emissive.copy(mat.userData.baseEmissive || WHITE);
-          mat.emissiveIntensity = base;
         }
       }
     }
