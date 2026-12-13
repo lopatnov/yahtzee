@@ -267,7 +267,7 @@ export class Game {
   async humanRoll() {
     if (this.phase !== 'playing' || this.busy) return;
     const player = this.current;
-    if (!player || player.isBot || this.rollsLeft <= 0) return;
+    if (!player || player.isBot || this.rollsLeft <= 0 || !this.hasDiceToRoll()) return;
     if (this.table?.isRolling) return;
 
     this.busy = true;
@@ -511,7 +511,12 @@ export class Game {
   renderRollButton(player) {
     if (this.el.rollBtn) {
       const canRoll =
-        this.phase === 'playing' && !!player && !player.isBot && this.rollsLeft > 0 && !this.busy;
+        this.phase === 'playing' &&
+        !!player &&
+        !player.isBot &&
+        this.rollsLeft > 0 &&
+        !this.busy &&
+        this.hasDiceToRoll();
       this.el.rollBtn.disabled = !canRoll;
       let label;
       if (this.phase === 'finished') label = t('roll.finished');
@@ -520,6 +525,11 @@ export class Game {
       else label = t('roll.chooseCell');
       this.setRollLabel(label);
     }
+  }
+
+  hasDiceToRoll() {
+    const held = this.table?.held;
+    return !Array.isArray(held) || held.some((isHeld) => !isHeld);
   }
 
   /**

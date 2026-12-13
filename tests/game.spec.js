@@ -104,3 +104,31 @@ test('human rolls, sees potential scores and records one', async ({ page }) => {
   await expect(page.locator('#help-panel')).toBeVisible();
   await expect(page.locator('#help-cat-fullHouse')).toBeInViewport();
 });
+
+test('roll button is disabled when all dice are held', async ({ page }) => {
+  test.setTimeout(120_000);
+
+  await page.goto('/?fast=1');
+
+  await page.locator('.count-btn[data-count="1"]').click();
+  await page.locator('.slot[data-slot="0"] .mode-btn[data-mode="human"]').click();
+  await page.locator('#start-btn').click();
+
+  const rollBtn = page.locator('#roll-btn');
+  await expect(rollBtn).toBeEnabled({ timeout: 60_000 });
+  await rollBtn.click();
+  await page.waitForFunction(
+    () => window.__yahtzee.game.rollsLeft === 2 && !window.__yahtzee.table.isRolling,
+    null,
+    { timeout: 90_000 },
+  );
+
+  await page.evaluate(() => {
+    for (let i = 0; i < 5; i += 1) window.__yahtzee.table.setHeld(i, true);
+    window.__yahtzee.game.render();
+  });
+
+  await expect(rollBtn).toBeDisabled();
+  await page.evaluate(() => window.__yahtzee.game.humanRoll());
+  expect(await page.evaluate(() => window.__yahtzee.game.rollsLeft)).toBe(2);
+});
