@@ -29,6 +29,10 @@ test('failed first render restores setup and allows retry', async ({ page }) => 
       return requestFrame((now) => {
         failFirstRender = false;
         window.__forcedFirstRenderFailure = true;
+        window.__loadingDuringFirstRender = document
+          .getElementById('stage')
+          .classList.contains('is-loading');
+        window.__gamePhaseDuringFirstRender = window.__yahtzee.game.phase;
         window.__yahtzee.table.composer.render = () => {
           throw new Error('forced first-render failure');
         };
@@ -45,6 +49,12 @@ test('failed first render restores setup and allows retry', async ({ page }) => 
   await expect
     .poll(() => page.evaluate(() => window.__forcedFirstRenderFailure))
     .toBe(true);
+  expect(
+    await page.evaluate(() => window.__loadingDuringFirstRender),
+  ).toBe(true);
+  expect(
+    await page.evaluate(() => window.__gamePhaseDuringFirstRender),
+  ).toBe('setup');
   await expect
     .poll(() => page.evaluate(() => window.__yahtzee.table))
     .toBeNull();
@@ -113,6 +123,7 @@ test('human rolls, sees potential scores and records one', async ({ page }) => {
   await expect(rollBtn).toBeVisible();
   await expect(rollBtn).toBeEnabled();
   await rollBtn.click();
+  await expect(rollBtn).toBeDisabled();
 
   const potentialCells = page.locator('td.potential');
   await expect(potentialCells.first()).toBeVisible({ timeout: 90_000 });

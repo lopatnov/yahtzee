@@ -149,6 +149,8 @@ async function startGame(players) {
     await waitForPaint();
 
     const stage = ensureTable();
+    await stage.firstRender;
+    await waitForPaint();
 
     // Clicking a die toggles "held" — only after the first roll of the turn.
     game = new Game({ table: stage, players, fast });
@@ -179,8 +181,6 @@ async function startGame(players) {
       });
     }
 
-    await stage.firstRender;
-    await waitForPaint();
     const gameStart = game.start();
     updateViewInset();
     window.addEventListener('resize', queueViewInset);
