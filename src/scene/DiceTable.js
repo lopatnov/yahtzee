@@ -1037,7 +1037,7 @@ export class DiceTable {
    * pairwise distance ≥ 1.15, all inside felt bounds, y ≈ 1.2, ≥ 1.4 from cup.
    * Every die gets a genuinely random orientation and a strong tumble, otherwise
    * the rest-row orientation from _buildDice would survive the whole roll.
-   * Cup retreats immediately to clear the landing zone.
+   * The cup starts a smooth retreat as soon as the dice are released.
    */
   _releaseDice() {
     const cup = this._cup;
@@ -1076,12 +1076,6 @@ export class DiceTable {
       }
       spawns.push(p);
     }
-
-    // Immediately move cup away from the pour point toward its rest position
-    // so it clears the landing zone fast (≥ 1.2 units from any die within 150 ms)
-    const retreatDir = new THREE.Vector3().subVectors(cup.rest, group.position).normalize();
-    group.position.add(retreatDir.multiplyScalar(2.5));
-    group.position.y = Math.max(group.position.y, cup.rest.y + 0.8);
 
     // Rim-relative "towards the table centre" direction, plus the spawn angle of
     // each die, so every die is thrown inward but with its own random spread.
@@ -1259,7 +1253,10 @@ export class DiceTable {
       group.updateMatrixWorld(true);
       if (!cup.released) {
         this._placeDiceInSlots(cup, used, 0.04 * e, 0.5 * (1 - e));
-        if (t >= 0.62) this._releaseDice();
+        if (t >= 0.62) {
+          this._releaseDice();
+          this._enterCupPhase('back');
+        }
       }
       return;
     }
