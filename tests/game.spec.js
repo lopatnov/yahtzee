@@ -71,6 +71,7 @@ test('human rolls, sees potential scores and records one', async ({ page }) => {
 
   await waitForGameReady(page);
   const rollBtn = page.locator('#roll-btn');
+  await expect(rollBtn).toBeVisible();
   await expect(rollBtn).toBeEnabled();
   await rollBtn.click();
 
@@ -127,6 +128,7 @@ test('roll button is disabled when all dice are held', async ({ page }) => {
 
   await waitForGameReady(page);
   const rollBtn = page.locator('#roll-btn');
+  await expect(rollBtn).toBeVisible();
   await expect(rollBtn).toBeEnabled();
   await rollBtn.click();
   await page.waitForFunction(

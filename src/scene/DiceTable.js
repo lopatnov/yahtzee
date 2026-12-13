@@ -17,6 +17,7 @@
  *   table.celebrate()
  *   table.setTimeScale(1..4)
  *   table.setViewInset(rightPx)     // slide the view left of an overlay panel
+ *   table.firstRender               -> Promise<void>
  *   table.values                    -> number[5]
  *   table.isRolling                 -> boolean
  *   table.dispose()
@@ -159,6 +160,10 @@ export class DiceTable {
     this._last = 0;
     this._celebrateT = 0;
     this._disposed = false;
+    this._resolveFirstRender = null;
+    this.firstRender = new Promise((resolve) => {
+      this._resolveFirstRender = resolve;
+    });
     this._pointerInside = false;
     this._viewInset = 0;
     this._pointerDown = { x: 0, y: 0, t: 0 };
@@ -2136,6 +2141,8 @@ export class DiceTable {
     this._updateEffects(dt);
 
     this.composer.render();
+    this._resolveFirstRender?.();
+    this._resolveFirstRender = null;
   };
 
   /**

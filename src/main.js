@@ -39,6 +39,7 @@ function createFallbackTable() {
     values,
     held,
     isRolling: false,
+    firstRender: Promise.resolve(),
     async roll() {
       this.isRolling = true;
       await new Promise((resolve) => setTimeout(resolve, 350));
@@ -178,8 +179,9 @@ async function startGame(players) {
       });
     }
 
-    document.getElementById('hud')?.classList.remove('hidden');
-    document.getElementById('scorecard')?.classList.remove('hidden');
+    await stage.firstRender;
+    await waitForPaint();
+    const gameStart = game.start();
     updateViewInset();
     window.addEventListener('resize', queueViewInset);
     window.addEventListener('orientationchange', queueViewInset);
@@ -187,7 +189,6 @@ async function startGame(players) {
       new ResizeObserver(() => queueViewInset()).observe(document.getElementById('scorecard'));
     }
 
-    const gameStart = game.start();
     stageContainer?.classList.remove('is-loading');
     await gameStart;
   } catch (error) {
