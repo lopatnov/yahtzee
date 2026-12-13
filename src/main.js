@@ -144,18 +144,10 @@ async function startGame(players) {
     const stageContainer = document.getElementById('stage');
     stageContainer?.classList.add('is-loading');
     setup?.classList.add('hidden');
-    document.getElementById('hud')?.classList.remove('hidden');
-    document.getElementById('scorecard')?.classList.remove('hidden');
 
     await waitForPaint();
 
     const stage = ensureTable();
-    updateViewInset();
-    window.addEventListener('resize', queueViewInset);
-    window.addEventListener('orientationchange', queueViewInset);
-    if (typeof ResizeObserver !== 'undefined' && document.getElementById('scorecard')) {
-      new ResizeObserver(() => queueViewInset()).observe(document.getElementById('scorecard'));
-    }
 
     // Clicking a die toggles "held" — only after the first roll of the turn.
     game = new Game({ table: stage, players, fast });
@@ -184,6 +176,15 @@ async function startGame(players) {
           game.humanRoll().catch((error) => console.warn('[yahtzee] human roll failed', error));
         }
       });
+    }
+
+    document.getElementById('hud')?.classList.remove('hidden');
+    document.getElementById('scorecard')?.classList.remove('hidden');
+    updateViewInset();
+    window.addEventListener('resize', queueViewInset);
+    window.addEventListener('orientationchange', queueViewInset);
+    if (typeof ResizeObserver !== 'undefined' && document.getElementById('scorecard')) {
+      new ResizeObserver(() => queueViewInset()).observe(document.getElementById('scorecard'));
     }
 
     const gameStart = game.start();

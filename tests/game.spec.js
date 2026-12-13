@@ -5,6 +5,16 @@ import { expect, test } from '@playwright/test';
  * the bot pauses, so a whole 13-round game finishes in a reasonable time.
  */
 
+async function waitForGameReady(page) {
+  await page.waitForFunction(
+    () =>
+      window.__yahtzee?.game?.phase === 'playing' &&
+      window.__yahtzee.game.players.length > 0,
+    null,
+    { timeout: 60_000 },
+  );
+}
+
 test('bot plays a whole 13-round game and the final screen announces a winner', async ({
   page,
 }) => {
@@ -59,8 +69,9 @@ test('human rolls, sees potential scores and records one', async ({ page }) => {
   await page.locator('.slot[data-slot="0"] .mode-btn[data-mode="human"]').click();
   await page.locator('#start-btn').click();
 
+  await waitForGameReady(page);
   const rollBtn = page.locator('#roll-btn');
-  await expect(rollBtn).toBeEnabled({ timeout: 60_000 });
+  await expect(rollBtn).toBeEnabled();
   await rollBtn.click();
 
   const potentialCells = page.locator('td.potential');
@@ -114,8 +125,9 @@ test('roll button is disabled when all dice are held', async ({ page }) => {
   await page.locator('.slot[data-slot="0"] .mode-btn[data-mode="human"]').click();
   await page.locator('#start-btn').click();
 
+  await waitForGameReady(page);
   const rollBtn = page.locator('#roll-btn');
-  await expect(rollBtn).toBeEnabled({ timeout: 60_000 });
+  await expect(rollBtn).toBeEnabled();
   await rollBtn.click();
   await page.waitForFunction(
     () => window.__yahtzee.game.rollsLeft === 2 && !window.__yahtzee.table.isRolling,
