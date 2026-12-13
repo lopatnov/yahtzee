@@ -172,6 +172,7 @@ function nativeDialog() {
 /** Render the panel for the active locale; `listEl` is refreshed with it. */
 function build() {
   if (!panelEl) return;
+  panelEl.setAttribute('aria-label', t('help.title'));
   panelEl.innerHTML = panelHtml();
   listEl = panelEl.querySelector('#help-list');
 }
