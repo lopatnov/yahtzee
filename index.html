@@ -10,13 +10,13 @@
     />
     <link rel="icon" href="data:," />
     <title>Poker Dice — Yahtzee</title>
-    <style>#linkedin-hud{aspect-ratio:1;border-radius:50%;justify-content:center;align-items:center;width:2.9rem;height:2.9rem;padding:0;text-decoration:none;display:inline-flex}#linkedin-hud svg{width:1.15rem;height:1.15rem;display:block}#linkedin-hud:focus-visible{outline-offset:2px;outline:2px solid #e8c37a}</style>
-    <script type="module" crossorigin src="./assets/index-B8HP1ieU.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-D-hgC52R.css">
+    <style>#linkedin-hud{aspect-ratio:1;border-radius:50%;justify-content:center;align-items:center;width:2.9rem;height:2.9rem;padding:0;text-decoration:none;display:inline-flex}#linkedin-hud svg{width:1.15rem;height:1.15rem;display:block}#linkedin-hud:focus-visible{outline-offset:2px;outline:2px solid #e8c37a}#linkedin-hud .visually-hidden{clip-path:inset(50%);white-space:nowrap;border:0;width:1px;height:1px;margin:-1px;padding:0;position:absolute;overflow:hidden}</style>
+    <script type="module" crossorigin src="./assets/index-DZf7mM3k.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BjO0Ys3g.css">
   </head>
   <body>
     <div id="stage" class="stage"></div>
-    <canvas id="confetti" class="confetti" aria-hidden="true"></canvas>
+    <canvas id="confetti" class="confetti"></canvas>
 
     <header id="hud" class="hud hidden">
       <div class="hud-chips">
@@ -115,11 +115,17 @@
               fill="currentColor"
             />
           </svg>
+          <span class="visually-hidden">O.Lopatnov on LinkedIn</span>
         </a>
       </div>
     </header>
 
-    <section id="help-panel" class="help-panel hidden" role="dialog" aria-modal="true" aria-labelledby="help-title"></section>
+    <dialog
+      id="help-panel"
+      class="help-panel hidden"
+      aria-label="Combinations"
+      aria-labelledby="help-title"
+    ></dialog>
 
     <aside id="scorecard" class="scorecard hidden">
       <div id="scoreboard"></div>
