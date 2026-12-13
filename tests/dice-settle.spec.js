@@ -375,12 +375,11 @@ test("unholding restores the die's prior position without overlapping another di
 		}
 	});
 
-	const waitForAnimation = async () => {
-		await expect
-			.poll(() => page.evaluate(() => Boolean(window.__yahtzee.table._dice[0].anim)), {
-				timeout: 10_000,
-			})
-			.toBe(false);
+	const finishAnimation = async () => {
+		await page.evaluate(() => {
+			const table = window.__yahtzee.table;
+			table._finishAnim(table._dice[0]);
+		});
 	};
 	const original = await page.evaluate(() => {
 		const table = window.__yahtzee.table;
@@ -393,9 +392,9 @@ test("unholding restores the die's prior position without overlapping another di
 	});
 
 	await page.evaluate(() => window.__yahtzee.table.setHeld(0, true));
-	await waitForAnimation();
+	await finishAnimation();
 	await page.evaluate(() => window.__yahtzee.table.setHeld(0, false));
-	await waitForAnimation();
+	await finishAnimation();
 	const firstReturn = await page.evaluate(() => {
 		const die = window.__yahtzee.table._dice[0];
 		return {
@@ -406,7 +405,7 @@ test("unholding restores the die's prior position without overlapping another di
 	});
 
 	await page.evaluate(() => window.__yahtzee.table.setHeld(0, true));
-	await waitForAnimation();
+	await finishAnimation();
 	await page.evaluate(() => {
 		const table = window.__yahtzee.table;
 		const die = table._dice[0];
@@ -419,7 +418,7 @@ test("unholding restores the die's prior position without overlapping another di
 		table._syncMesh(blocker);
 		table.setHeld(0, false);
 	});
-	await waitForAnimation();
+	await finishAnimation();
 
 	const result = await page.evaluate(() => {
 		const table = window.__yahtzee.table;

@@ -67,7 +67,37 @@ test('failed first render restores setup and allows retry', async ({ page }) => 
 test('bot plays a whole 13-round game and the final screen announces a winner', async ({
   page,
 }) => {
-  test.setTimeout(700_000);
+  test.setTimeout(180_000);
+
+  // Keep this full-game test focused on game progression; dice physics have
+  // dedicated coverage in the cup and settling specs.
+  await page.addInitScript(() => {
+    let app;
+    Object.defineProperty(window, '__yahtzee', {
+      configurable: true,
+      get: () => app,
+      set: (value) => {
+        app = value;
+        let table = value.table;
+        Object.defineProperty(value, 'table', {
+          configurable: true,
+          get: () => table,
+          set: (next) => {
+            table = next;
+            if (next) {
+              let dice = Array.from({ length: 5 }, () => 1 + Math.floor(Math.random() * 6));
+              next.roll = async () => {
+                dice = dice.map((value, index) =>
+                  next.held[index] ? value : 1 + Math.floor(Math.random() * 6),
+                );
+                return dice.slice();
+              };
+            }
+          },
+        });
+      },
+    });
+  });
 
   await page.goto('/?fast=1');
 
@@ -82,7 +112,7 @@ test('bot plays a whole 13-round game and the final screen announces a winner', 
   });
 
   await page.waitForFunction(() => window.__yahtzee?.game?.phase === 'finished', null, {
-    timeout: 640_000,
+    timeout: 120_000,
     polling: 500,
   });
 
