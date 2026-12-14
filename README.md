@@ -42,7 +42,7 @@ This implementation keeps the rules classical and puts the atmosphere first:
 npm install
 ```
 
-### Install and play
+### Install and play (not ready yet, will publish little bit later)
 
 Install the published package globally and run the game:
 
