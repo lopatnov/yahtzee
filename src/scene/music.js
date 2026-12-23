@@ -11,7 +11,11 @@
  * does nothing and retries on the next start().
  */
 
-const midiToFreq = (midi) => 440 * Math.pow(2, (midi - 69) / 12);
+const midiToFreq = (midi) => 440 * 2 ** ((midi - 69) / 12);
+
+/** Max output gain for background music at volume = 1 (0..1 slider scales this). */
+const MUSIC_BASE_GAIN = 0.36;
+const DEFAULT_MUSIC_VOLUME = 0.6;
 
 /** Tracks offered in the HUD. Ids must stay stable — the UI stores them. */
 export const MUSIC_TRACKS = [
@@ -34,7 +38,62 @@ const SHCHEDRYK_OSTINATO = [
   [4, 64, 2],
 ];
 
+const SHCHEDRYK_THIRDS = [
+  [0, 71, 2],
+  [2, 69, 1],
+  [3, 71, 1],
+  [4, 67, 2],
+];
+
+const SHCHEDRYK_HIGH = [
+  [0, 79, 2],
+  [2, 78, 1],
+  [3, 79, 1],
+  [4, 76, 2],
+];
+
+const GAILY_1 = [
+  [0, 76, 2],
+  [2, 76, 1],
+  [3, 76, 1],
+  [4, 74, 1],
+  [5, 72, 1],
+];
+
+const GAILY_2 = [
+  [0, 71, 2],
+  [2, 71, 1],
+  [3, 71, 1],
+  [4, 69, 1],
+  [5, 67, 1],
+];
+
+const GAILY_3 = [
+  [0, 69, 2],
+  [2, 69, 1],
+  [3, 69, 1],
+  [4, 71, 1],
+  [5, 69, 1],
+];
+
+const CLIMB_RUN = [
+  [0, 59, 1],
+  [1, 61, 1],
+  [2, 63, 1],
+  [3, 64, 1],
+  [4, 66, 1],
+  [5, 67, 1],
+];
+
+const DING_DONG = [
+  [0, 76, 3],
+  [3, 71, 3],
+];
+
 const EM_PAD = [52, 59, 64, 67];
+const EM_D_PAD = [50, 59, 64, 67];
+const CMAJ7_PAD = [48, 55, 59, 64];
+const EM_B_PAD = [47, 52, 59, 64];
 const EM_OPEN = [40, 52, 59, 64];
 
 /**
@@ -48,95 +107,76 @@ const ARRANGEMENTS = {
     stepsPerBar: 6,
     brightness: 0.48,
     bars: [
-      // Bars 1–4: ostinato solo over a quiet Em pad
+      // Bars 1–4: opening ostinato over a quiet Em pad
       { chord: EM_PAD, bass: 52, melody: SHCHEDRYK_OSTINATO },
       { chord: EM_PAD, bass: null, melody: SHCHEDRYK_OSTINATO },
       { chord: EM_PAD, bass: 52, melody: SHCHEDRYK_OSTINATO },
       { chord: EM_PAD, bass: null, melody: SHCHEDRYK_OSTINATO },
       // Bars 5–8: descending bass (E-D-C-B) & upper bell counter-melody
       { chord: EM_PAD, bass: 52, melody: SHCHEDRYK_OSTINATO, chime: [[0, 76, 6]] },
+      { chord: EM_D_PAD, bass: 50, melody: SHCHEDRYK_OSTINATO, chime: [[0, 74, 6]] },
+      { chord: CMAJ7_PAD, bass: 48, melody: SHCHEDRYK_OSTINATO, chime: [[0, 72, 6]] },
+      { chord: EM_B_PAD, bass: 47, melody: SHCHEDRYK_OSTINATO, chime: [[0, 71, 6]] },
+      // Bars 9–12: two-part choral thirds ("Oh how they pound")
+      { chord: EM_PAD, bass: 52, melody: SHCHEDRYK_THIRDS, chime: SHCHEDRYK_OSTINATO },
+      { chord: EM_D_PAD, bass: 50, melody: SHCHEDRYK_THIRDS, chime: SHCHEDRYK_OSTINATO },
+      { chord: CMAJ7_PAD, bass: 48, melody: SHCHEDRYK_THIRDS, chime: SHCHEDRYK_OSTINATO },
+      { chord: [47, 54, 59, 66], bass: 47, melody: SHCHEDRYK_THIRDS, chime: SHCHEDRYK_OSTINATO },
+      // Bars 13–16: soaring theme ("Gaily they ring, while people sing")
+      { chord: [45, 52, 55, 60], bass: 45, melody: GAILY_1 },
+      { chord: [43, 52, 59, 64], bass: 43, melody: GAILY_2 },
+      { chord: [42, 52, 57, 60], bass: 42, melody: GAILY_3 },
+      { chord: EM_OPEN, bass: 40, melody: SHCHEDRYK_OSTINATO },
+      // Bars 17–20: repeat with warm inner chime pedal
+      { chord: CMAJ7_PAD, bass: 48, melody: GAILY_1, chime: [[0, 64, 6]] },
+      { chord: EM_B_PAD, bass: 47, melody: GAILY_2, chime: [[0, 67, 6]] },
+      { chord: [45, 52, 57, 60], bass: 45, melody: GAILY_3, chime: [[0, 66, 6]] },
+      { chord: EM_OPEN, bass: 40, melody: SHCHEDRYK_OSTINATO, chime: [[0, 71, 6]] },
+      // Bars 21–24: ascending melodic-minor run into the climax
+      { chord: EM_B_PAD, bass: 47, melody: CLIMB_RUN },
       {
-        chord: [50, 59, 64, 67],
-        bass: 50,
-        melody: SHCHEDRYK_OSTINATO,
-        chime: [[0, 74, 6]],
-      },
-      {
-        chord: [48, 55, 59, 64],
-        bass: 48,
-        melody: SHCHEDRYK_OSTINATO,
-        chime: [[0, 72, 6]],
-      },
-      {
-        chord: [47, 52, 59, 64],
-        bass: 47,
-        melody: SHCHEDRYK_OSTINATO,
-        chime: [[0, 71, 6]],
-      },
-      // Bars 9–12: soaring theme ("Merry, merry, merry, merry Christmas")
-      {
-        chord: [45, 52, 55, 60],
+        chord: [45, 52, 57, 60],
         bass: 45,
         melody: [
-          [0, 76, 2],
-          [2, 76, 1],
-          [3, 76, 1],
-          [4, 74, 1],
-          [5, 72, 1],
-        ],
-      },
-      {
-        chord: [43, 52, 59, 64],
-        bass: 43,
-        melody: [
-          [0, 71, 2],
-          [2, 71, 1],
-          [3, 71, 1],
-          [4, 69, 1],
-          [5, 67, 1],
-        ],
-      },
-      {
-        chord: [42, 52, 57, 60],
-        bass: 42,
-        melody: [
-          [0, 69, 2],
+          [0, 69, 1],
+          [1, 71, 1],
           [2, 69, 1],
-          [3, 69, 1],
-          [4, 71, 1],
-          [5, 69, 1],
+          [3, 67, 1],
+          [4, 66, 2],
         ],
       },
-      { chord: EM_OPEN, bass: 40, melody: SHCHEDRYK_OSTINATO },
-      // Bars 13–16: bell chimes (E5–B4) settling back to the opening motif
+      { chord: [47, 54, 59, 66], bass: 47, melody: CLIMB_RUN },
       {
-        chord: EM_PAD,
-        bass: 52,
-        melody: SHCHEDRYK_OSTINATO,
-        chime: [
-          [0, 76, 3],
-          [3, 71, 3],
+        chord: EM_OPEN,
+        bass: 40,
+        melody: [
+          [0, 69, 1],
+          [1, 71, 1],
+          [2, 73, 1],
+          [3, 75, 1],
+          [4, 76, 2],
         ],
       },
+      // Bars 25–28: high-octave climax ("On, on they send")
+      { chord: EM_PAD, bass: 52, melody: SHCHEDRYK_HIGH, chime: SHCHEDRYK_OSTINATO },
+      { chord: EM_D_PAD, bass: 50, melody: SHCHEDRYK_HIGH, chime: SHCHEDRYK_OSTINATO },
+      { chord: CMAJ7_PAD, bass: 48, melody: SHCHEDRYK_HIGH, chime: SHCHEDRYK_OSTINATO },
+      { chord: EM_B_PAD, bass: 47, melody: SHCHEDRYK_HIGH, chime: SHCHEDRYK_OSTINATO },
+      // Bars 29–32: "Ding, dong" chimes settling back to the opening motif
+      { chord: EM_PAD, bass: 52, melody: SHCHEDRYK_OSTINATO, chime: DING_DONG },
+      { chord: [47, 54, 59, 64], bass: 47, melody: SHCHEDRYK_OSTINATO, chime: DING_DONG },
+      { chord: EM_PAD, bass: 52, melody: SHCHEDRYK_OSTINATO, chime: DING_DONG },
       {
-        chord: [47, 54, 59, 64],
-        bass: 47,
-        melody: SHCHEDRYK_OSTINATO,
-        chime: [
-          [0, 76, 3],
-          [3, 71, 3],
+        chord: EM_OPEN,
+        bass: 40,
+        melody: [
+          [0, 67, 2],
+          [2, 66, 1],
+          [3, 67, 1],
+          [4, 64, 4],
         ],
+        chime: [[0, 76, 6]],
       },
-      {
-        chord: EM_PAD,
-        bass: 52,
-        melody: SHCHEDRYK_OSTINATO,
-        chime: [
-          [0, 76, 3],
-          [3, 71, 3],
-        ],
-      },
-      { chord: EM_OPEN, bass: 40, melody: SHCHEDRYK_OSTINATO, chime: [[0, 76, 6]] },
     ],
   },
   lounge: {
@@ -213,7 +253,7 @@ export class MusicEngine {
     this.ctx = ctx;
     this.destination = destination;
     this.enabled = true;
-    this.volume = 1;
+    this.volume = DEFAULT_MUSIC_VOLUME;
     this.trackIndex = 0;
     this.playing = false;
 
@@ -253,7 +293,7 @@ export class MusicEngine {
     this.destination = destination || ctx.destination;
     try {
       const out = ctx.createGain();
-      out.gain.value = this.enabled ? 0.16 * this.volume : 0;
+      out.gain.value = this.enabled ? MUSIC_BASE_GAIN * this.volume : 0;
       out.connect(this.destination);
       this._out = out;
     } catch {
@@ -305,7 +345,7 @@ export class MusicEngine {
         this._out.gain.setTargetAtTime(0, now, 0.12);
         // restore a working level for the next start()
         this._out.gain.setTargetAtTime(
-          this.enabled ? 0.16 * this.volume : 0,
+          this.enabled ? MUSIC_BASE_GAIN * this.volume : 0,
           now + 0.6,
           0.12,
         );
@@ -329,7 +369,7 @@ export class MusicEngine {
     try {
       if (this._out && this.ctx) {
         this._out.gain.setTargetAtTime(
-          this.enabled ? 0.16 * this.volume : 0,
+          this.enabled ? MUSIC_BASE_GAIN * this.volume : 0,
           this.ctx.currentTime,
           0.15,
         );
@@ -340,11 +380,12 @@ export class MusicEngine {
   }
 
   setVolume(v) {
-    this.volume = Math.max(0, Math.min(1, Number(v) || 0));
+    const parsed = Number(v);
+    this.volume = Math.max(0, Math.min(1, Number.isFinite(parsed) ? parsed : 0));
     try {
       if (this._out && this.ctx) {
         this._out.gain.setTargetAtTime(
-          this.enabled ? 0.16 * this.volume : 0,
+          this.enabled ? MUSIC_BASE_GAIN * this.volume : 0,
           this.ctx.currentTime,
           0.1,
         );

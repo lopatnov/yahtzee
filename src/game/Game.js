@@ -111,6 +111,7 @@ export class Game {
       confetti: document.getElementById('confetti'),
       musicBtn: document.getElementById('music-btn'),
       musicNextBtn: document.getElementById('music-next-btn'),
+      musicVol: document.getElementById('music-vol'),
       helpBtn: document.getElementById('help-btn'),
       helpPanel: document.getElementById('help-panel'),
       linkedin: document.getElementById('linkedin-hud'),
@@ -128,13 +129,21 @@ export class Game {
     });
     this.el.musicBtn?.addEventListener('click', () => this.toggleMusic());
     this.el.musicNextBtn?.addEventListener('click', () => this.nextMusic());
+    if (this.el.musicVol) {
+      this.el.musicVol.value = String(Math.round(this.audio.getMusicVolume() * 100));
+      this.el.musicVol.addEventListener('input', () => {
+        const pct = Math.max(0, Math.min(100, Number(this.el.musicVol.value) || 0));
+        this.audio.musicVolume(pct / 100);
+        this.updateMusicVolumeControl();
+      });
+    }
     this.applyChromeLabels();
     this.updateMusicButton();
 
     this.onKeyDown = (event) => {
       if (event.code !== 'Space' && event.key !== ' ') return;
       const tag = event.target?.tagName || '';
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if ((tag === 'INPUT' && event.target.type !== 'range') || tag === 'TEXTAREA') return;
       if (document.body.classList.contains('help-open')) return;
       event.preventDefault();
       this.humanRoll().catch((error) => console.warn('[yahtzee] human roll failed', error));
@@ -181,6 +190,8 @@ export class Game {
       el.musicNextBtn.title = next;
       el.musicNextBtn.setAttribute('aria-label', next);
     }
+
+    this.updateMusicVolumeControl();
 
     if (el.muteBtn) {
       const mute = this.muted ? t('sound.off') : t('sound.on');
@@ -473,6 +484,18 @@ export class Game {
     const title = playing ? t('music.playing', { name }) : t('music.paused');
     btn.title = title;
     btn.setAttribute('aria-label', title);
+  }
+
+  updateMusicVolumeControl() {
+    const slider = this.el.musicVol;
+    if (!slider) return;
+    const pct = Math.max(0, Math.min(100, Math.round(this.audio.getMusicVolume() * 100)));
+    slider.value = String(pct);
+    const label = t('music.volumeValue', { n: pct });
+    slider.title = label;
+    slider.setAttribute('aria-label', t('music.volume'));
+    slider.setAttribute('aria-valuetext', label);
+    slider.style.background = `linear-gradient(90deg, rgba(232, 195, 122, 0.78) ${pct}%, rgba(232, 195, 122, 0.22) ${pct}%)`;
   }
 
   toggleMute() {

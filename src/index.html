@@ -90,33 +90,46 @@
           </svg>
           <span id="roll-label" class="roll-label">Roll</span>
         </button>
-        <button
-          id="music-btn"
-          class="btn btn-ghost"
-          type="button"
-          aria-pressed="true"
-          title="Music"
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" class="icon-note">
-            <path
-              d="M9 17.5a2.5 2.5 0 1 1-1.6-2.34V6.2l9-1.7v8.6a2.5 2.5 0 1 1-1.6-2.34"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.7"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
-        </button>
-        <button
-          id="music-next-btn"
-          class="btn btn-ghost"
-          type="button"
-          title="Next track"
-          aria-label="Next track"
-        >
-          ⏭
-        </button>
+        <div class="music-ctl">
+          <button
+            id="music-btn"
+            class="btn btn-ghost"
+            type="button"
+            aria-pressed="true"
+            title="Music"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" class="icon-note">
+              <path
+                d="M9 17.5a2.5 2.5 0 1 1-1.6-2.34V6.2l9-1.7v8.6a2.5 2.5 0 1 1-1.6-2.34"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+          <button
+            id="music-next-btn"
+            class="btn btn-ghost"
+            type="button"
+            title="Next track"
+            aria-label="Next track"
+          >
+            ⏭
+          </button>
+          <input
+            id="music-vol"
+            class="music-vol"
+            type="range"
+            min="0"
+            max="100"
+            step="1"
+            value="60"
+            aria-label="Music volume"
+            title="Music volume"
+          />
+        </div>
         <button
           id="mute-btn"
           class="btn btn-ghost"

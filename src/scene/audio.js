@@ -12,6 +12,29 @@
 import { MUSIC_TRACKS, MusicEngine } from './music.js';
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
+const MUSIC_VOLUME_STORAGE_KEY = 'yahtzee:musicVolume';
+const DEFAULT_MUSIC_VOLUME = 0.6;
+
+function loadMusicVolume() {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(MUSIC_VOLUME_STORAGE_KEY) : null;
+    if (raw === null || raw === '') return DEFAULT_MUSIC_VOLUME;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? clamp01(parsed) : DEFAULT_MUSIC_VOLUME;
+  } catch {
+    return DEFAULT_MUSIC_VOLUME;
+  }
+}
+
+function saveMusicVolume(value) {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(MUSIC_VOLUME_STORAGE_KEY, String(value));
+    }
+  } catch {
+    /* ignore */
+  }
+}
 
 class AudioEngine {
   ctx = null;
@@ -28,6 +51,7 @@ class AudioEngine {
   music = null;
   /** Music starts automatically the first time audio is unlocked. */
   _musicWanted = false;
+  _musicVolume = loadMusicVolume();
 
   constructor() {
     this._installGestureUnlock();
@@ -366,6 +390,7 @@ class AudioEngine {
       if (!this.ctx || !this.dry) return null;
       if (!this.music) {
         this.music = new MusicEngine({ ctx: this.ctx, destination: this.dry });
+        this.music.setVolume(this._musicVolume);
       } else {
         this.music.attach(this.ctx, this.dry);
       }
@@ -444,10 +469,18 @@ class AudioEngine {
   }
 
   /** Music loudness 0..1 (independent of the master volume). */
+  getMusicVolume() {
+    return this.music ? this.music.volume : this._musicVolume;
+  }
+
+  /** Music loudness 0..1 (independent of the master volume). */
   musicVolume(v) {
+    const parsed = Number(v);
+    const next = clamp01(Number.isFinite(parsed) ? parsed : 0);
+    this._musicVolume = next;
+    saveMusicVolume(next);
     const engine = this._ensureMusic();
-    if (!engine) return;
-    engine.setVolume(clamp01(Number(v) || 0));
+    if (engine) engine.setVolume(next);
   }
 }
 

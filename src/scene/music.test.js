@@ -67,7 +67,7 @@ describe('MUSIC_TRACKS & MusicEngine', () => {
     expect(order).toEqual(['lounge', 'piano', 'jazz', 'ballad', 'carol']);
   });
 
-  it('schedules the full 16-bar 3/4 pattern for carol without errors', () => {
+  it('schedules the full 32-bar 3/4 pattern for carol without errors', () => {
     vi.useFakeTimers();
     const ctx = createMockAudioContext();
     const engine = new MusicEngine();
@@ -75,7 +75,7 @@ describe('MUSIC_TRACKS & MusicEngine', () => {
 
     expect(engine.start('carol')).toBe(true);
     expect(engine._stepsPerBar).toBe(6);
-    expect(engine._loopSteps).toBe(96);
+    expect(engine._loopSteps).toBe(192);
 
     for (let step = 0; step < engine._loopSteps; step += 1) {
       engine._scheduleStep(step, step * 0.2);
@@ -84,5 +84,22 @@ describe('MUSIC_TRACKS & MusicEngine', () => {
     expect(ctx.createOscillator).toHaveBeenCalled();
     engine.dispose();
     vi.useRealTimers();
+  });
+
+  it('clamps and applies music volume changes including 0', () => {
+    const ctx = createMockAudioContext();
+    const engine = new MusicEngine();
+    engine.attach(ctx);
+
+    engine.setVolume(1.5);
+    expect(engine.volume).toBe(1);
+
+    engine.setVolume(0);
+    expect(engine.volume).toBe(0);
+    expect(engine._out.gain.setTargetAtTime).toHaveBeenLastCalledWith(0, 0, 0.1);
+
+    engine.setVolume(-0.4);
+    expect(engine.volume).toBe(0);
+    engine.dispose();
   });
 });
