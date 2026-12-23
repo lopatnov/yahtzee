@@ -246,26 +246,27 @@ const LOOKAHEAD = 0.3;
 const TICK_MS = 40;
 
 export class MusicEngine {
+  enabled = true;
+  volume = DEFAULT_MUSIC_VOLUME;
+  trackIndex = 0;
+  playing = false;
+
+  _out = null;
+  _timer = null;
+  _step = 0;
+  _nextTime = 0;
+  _stepsPerBar = STEPS_PER_BAR;
+  _loopSteps = 32;
+  _def = null;
+  _noise = null;
+  _active = [];
+
   /**
    * @param {{ctx?: AudioContext, destination?: AudioNode}} options
    */
   constructor({ ctx = null, destination = null } = {}) {
     this.ctx = ctx;
     this.destination = destination;
-    this.enabled = true;
-    this.volume = DEFAULT_MUSIC_VOLUME;
-    this.trackIndex = 0;
-    this.playing = false;
-
-    this._out = null;
-    this._timer = null;
-    this._step = 0;
-    this._nextTime = 0;
-    this._stepsPerBar = STEPS_PER_BAR;
-    this._loopSteps = 32;
-    this._def = null;
-    this._noise = null;
-    this._active = [];
   }
 
   get tracks() {

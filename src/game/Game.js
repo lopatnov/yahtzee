@@ -65,6 +65,18 @@ function randomDice() {
 }
 
 export class Game {
+  phase = 'playing';
+  round = 1;
+  currentPlayer = 0;
+  rollsLeft = 3;
+  /** @type {number[]|null} */
+  dice = null;
+  busy = false;
+  yahtzeeShown = false;
+  muted = false;
+  ranking = [];
+  winner = null;
+
   /**
    * @param {{table:any, players:{name:string,isBot:boolean,diceSet:number}[], fast?:boolean}} options
    */
@@ -81,18 +93,6 @@ export class Game {
       diceSet: Number.isInteger(player.diceSet) ? player.diceSet : index % 4,
       card: emptyCard(),
     }));
-
-    this.phase = 'playing';
-    this.round = 1;
-    this.currentPlayer = 0;
-    this.rollsLeft = 3;
-    /** @type {number[]|null} */
-    this.dice = null;
-    this.busy = false;
-    this.yahtzeeShown = false;
-    this.muted = false;
-    this.ranking = [];
-    this.winner = null;
 
     this.el = {
       hud: document.getElementById('hud'),

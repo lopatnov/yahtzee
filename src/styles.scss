@@ -1169,7 +1169,10 @@ thead .pl.active-col {
     background: linear-gradient(180deg, #f3d99d 0%, $gold 100%);
     border: 1px solid rgba(36, 23, 9, 0.75);
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
-    transition: transform 0.12s ease;
+
+    @media (prefers-reduced-motion: no-preference) {
+      transition: transform 0.12s ease;
+    }
   }
 
   &::-moz-range-thumb {
@@ -1179,7 +1182,10 @@ thead .pl.active-col {
     background: linear-gradient(180deg, #f3d99d 0%, $gold 100%);
     border: 1px solid rgba(36, 23, 9, 0.75);
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
-    transition: transform 0.12s ease;
+
+    @media (prefers-reduced-motion: no-preference) {
+      transition: transform 0.12s ease;
+    }
   }
 
   &:hover::-webkit-slider-thumb,
