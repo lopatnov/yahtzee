@@ -67,7 +67,7 @@ describe('MUSIC_TRACKS & MusicEngine', () => {
     expect(order).toEqual(['lounge', 'piano', 'jazz', 'ballad', 'carol']);
   });
 
-  it('schedules the full 32-bar 3/4 pattern for carol without errors', () => {
+  it('schedules the full 32-bar 3/4 pattern for carol with melody and chimes', () => {
     vi.useFakeTimers();
     const ctx = createMockAudioContext();
     const engine = new MusicEngine();
@@ -77,11 +77,43 @@ describe('MUSIC_TRACKS & MusicEngine', () => {
     expect(engine._stepsPerBar).toBe(6);
     expect(engine._loopSteps).toBe(192);
 
+    const bellSpy = vi.spyOn(engine, '_bell');
+    const stepDur = engine._stepDur();
+
     for (let step = 0; step < engine._loopSteps; step += 1) {
-      engine._scheduleStep(step, step * 0.2);
+      engine._scheduleStep(step, step * stepDur);
     }
 
-    expect(ctx.createOscillator).toHaveBeenCalled();
+    const calls = bellSpy.mock.calls.map(([, t, midi, dur, gain]) => ({
+      t,
+      midi,
+      dur,
+      gain,
+    }));
+
+    // Opening bar ostinato: G4 (67), F#4 (66), G4 (67), E4 (64) at steps 0, 2, 3, 4
+    expect(calls.slice(0, 4)).toEqual([
+      { t: 0, midi: 67, dur: stepDur * 2 * 1.25, gain: 0.048 },
+      { t: stepDur * 2, midi: 66, dur: stepDur * 1 * 1.25, gain: 0.048 },
+      { t: stepDur * 3, midi: 67, dur: stepDur * 1 * 1.25, gain: 0.048 },
+      { t: stepDur * 4, midi: 64, dur: stepDur * 2 * 1.25, gain: 0.048 },
+    ]);
+
+    // Bar 5 (step 24) includes both the ostinato melody and sustained E5 (76) chime
+    const bar5Calls = calls.filter((c) => Math.abs(c.t - 24 * stepDur) < 1e-6);
+    expect(bar5Calls).toEqual([
+      { t: 24 * stepDur, midi: 67, dur: stepDur * 2 * 1.25, gain: 0.048 },
+      { t: 24 * stepDur, midi: 76, dur: stepDur * 6 * 1.15, gain: 0.034 },
+    ]);
+
+    // Bar 29 (step 168) triggers the "ding, dong" chime (E5 -> B4)
+    const bar29Chimes = calls.filter((c) => c.gain === 0.034 && c.t >= 168 * stepDur && c.t < 174 * stepDur);
+    expect(bar29Chimes).toEqual([
+      { t: 168 * stepDur, midi: 76, dur: stepDur * 3 * 1.15, gain: 0.034 },
+      { t: 171 * stepDur, midi: 71, dur: stepDur * 3 * 1.15, gain: 0.034 },
+    ]);
+
+    expect(bellSpy.mock.calls.length).toBeGreaterThan(130);
     engine.dispose();
     vi.useRealTimers();
   });

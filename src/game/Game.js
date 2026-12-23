@@ -136,6 +136,9 @@ export class Game {
         this.audio.musicVolume(pct / 100);
         this.updateMusicVolumeControl();
       });
+      // Release pointer focus so Space keeps rolling dice after mouse/touch drag,
+      // while keyboard-focused range interaction remains excluded from Space.
+      this.el.musicVol.addEventListener('pointerup', () => this.el.musicVol.blur());
     }
     this.applyChromeLabels();
     this.updateMusicButton();
@@ -143,7 +146,7 @@ export class Game {
     this.onKeyDown = (event) => {
       if (event.code !== 'Space' && event.key !== ' ') return;
       const tag = event.target?.tagName || '';
-      if ((tag === 'INPUT' && event.target.type !== 'range') || tag === 'TEXTAREA') return;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (document.body.classList.contains('help-open')) return;
       event.preventDefault();
       this.humanRoll().catch((error) => console.warn('[yahtzee] human roll failed', error));
