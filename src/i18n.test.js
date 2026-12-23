@@ -36,7 +36,7 @@ describe('STRINGS', () => {
     }
   });
 
-  it('covers all 13 categories, four dice sets and four music tracks', () => {
+  it('covers all 13 categories, four dice sets and five music tracks', () => {
     const ids = [
       'ones',
       'twos',
@@ -57,7 +57,7 @@ describe('STRINGS', () => {
       for (const id of ['ivory', 'amber', 'obsidian', 'jade']) {
         expect(STRINGS[locale][`diceSet.${id}`]).toBeTruthy();
       }
-      for (const id of ['lounge', 'piano', 'jazz', 'ballad']) {
+      for (const id of ['carol', 'lounge', 'piano', 'jazz', 'ballad']) {
         expect(STRINGS[locale][`music.track.${id}`]).toBeTruthy();
       }
     }

@@ -1,10 +1,11 @@
 /**
  * Procedural pub music — 100% synthesised, no audio files.
  *
- * Four short loops (8–16 bars) in a warm late-night lounge mood. A look-ahead
- * scheduler queues notes on the AudioContext clock, so timing does not depend
- * on the render loop. Everything is deliberately quiet: the music sits far
- * below the dice and UI sounds.
+ * Short loops (8–16 bars) in a warm late-night lounge mood, led by a festive
+ * arrangement of Carol of the Bells (Щедрик). A look-ahead scheduler queues
+ * notes on the AudioContext clock, so timing does not depend on the render loop.
+ * Everything is deliberately quiet: the music sits far below the dice and UI
+ * sounds.
  *
  * The engine never throws; if the context is missing or suspended it silently
  * does nothing and retries on the next start().
@@ -14,6 +15,7 @@ const midiToFreq = (midi) => 440 * Math.pow(2, (midi - 69) / 12);
 
 /** Tracks offered in the HUD. Ids must stay stable — the UI stores them. */
 export const MUSIC_TRACKS = [
+  { id: 'carol', name: 'Щедрик' },
   { id: 'lounge', name: 'Лаунж у стойки' },
   { id: 'piano', name: 'Тихий рояль' },
   { id: 'jazz', name: 'Джем в баре' },
@@ -21,11 +23,122 @@ export const MUSIC_TRACKS = [
 ];
 
 /**
- * One entry per track: a chord per bar, a bass line, a lead style and a drum
- * flag. All harmonies are soft jazz voicings (maj7 / m9 / 13) so a loop can
- * spin for a long time without grating.
+ * Iconic 4-note ostinato from Mykola Leontovych's "Shchedryk" (E minor, 3/4):
+ * G4 (quarter), F#4 (eighth), G4 (eighth), E4 (quarter).
+ * Encoded as [stepOffset, midi, durationInEighthSteps].
+ */
+const SHCHEDRYK_OSTINATO = [
+  [0, 67, 2],
+  [2, 66, 1],
+  [3, 67, 1],
+  [4, 64, 2],
+];
+
+const EM_PAD = [52, 59, 64, 67];
+const EM_OPEN = [40, 52, 59, 64];
+
+/**
+ * One entry per track: either chord-based jazz/lounge voicings (4/4, 8 steps
+ * per bar) or an explicit bar-by-bar pattern (`bars`, custom `stepsPerBar`).
  */
 const ARRANGEMENTS = {
+  carol: {
+    bpm: 134,
+    swing: 0,
+    stepsPerBar: 6,
+    brightness: 0.48,
+    bars: [
+      // Bars 1–4: ostinato solo over a quiet Em pad
+      { chord: EM_PAD, bass: 52, melody: SHCHEDRYK_OSTINATO },
+      { chord: EM_PAD, bass: null, melody: SHCHEDRYK_OSTINATO },
+      { chord: EM_PAD, bass: 52, melody: SHCHEDRYK_OSTINATO },
+      { chord: EM_PAD, bass: null, melody: SHCHEDRYK_OSTINATO },
+      // Bars 5–8: descending bass (E-D-C-B) & upper bell counter-melody
+      { chord: EM_PAD, bass: 52, melody: SHCHEDRYK_OSTINATO, chime: [[0, 76, 6]] },
+      {
+        chord: [50, 59, 64, 67],
+        bass: 50,
+        melody: SHCHEDRYK_OSTINATO,
+        chime: [[0, 74, 6]],
+      },
+      {
+        chord: [48, 55, 59, 64],
+        bass: 48,
+        melody: SHCHEDRYK_OSTINATO,
+        chime: [[0, 72, 6]],
+      },
+      {
+        chord: [47, 52, 59, 64],
+        bass: 47,
+        melody: SHCHEDRYK_OSTINATO,
+        chime: [[0, 71, 6]],
+      },
+      // Bars 9–12: soaring theme ("Merry, merry, merry, merry Christmas")
+      {
+        chord: [45, 52, 55, 60],
+        bass: 45,
+        melody: [
+          [0, 76, 2],
+          [2, 76, 1],
+          [3, 76, 1],
+          [4, 74, 1],
+          [5, 72, 1],
+        ],
+      },
+      {
+        chord: [43, 52, 59, 64],
+        bass: 43,
+        melody: [
+          [0, 71, 2],
+          [2, 71, 1],
+          [3, 71, 1],
+          [4, 69, 1],
+          [5, 67, 1],
+        ],
+      },
+      {
+        chord: [42, 52, 57, 60],
+        bass: 42,
+        melody: [
+          [0, 69, 2],
+          [2, 69, 1],
+          [3, 69, 1],
+          [4, 71, 1],
+          [5, 69, 1],
+        ],
+      },
+      { chord: EM_OPEN, bass: 40, melody: SHCHEDRYK_OSTINATO },
+      // Bars 13–16: bell chimes (E5–B4) settling back to the opening motif
+      {
+        chord: EM_PAD,
+        bass: 52,
+        melody: SHCHEDRYK_OSTINATO,
+        chime: [
+          [0, 76, 3],
+          [3, 71, 3],
+        ],
+      },
+      {
+        chord: [47, 54, 59, 64],
+        bass: 47,
+        melody: SHCHEDRYK_OSTINATO,
+        chime: [
+          [0, 76, 3],
+          [3, 71, 3],
+        ],
+      },
+      {
+        chord: EM_PAD,
+        bass: 52,
+        melody: SHCHEDRYK_OSTINATO,
+        chime: [
+          [0, 76, 3],
+          [3, 71, 3],
+        ],
+      },
+      { chord: EM_OPEN, bass: 40, melody: SHCHEDRYK_OSTINATO, chime: [[0, 76, 6]] },
+    ],
+  },
   lounge: {
     bpm: 74,
     swing: 0.14,
@@ -108,6 +221,7 @@ export class MusicEngine {
     this._timer = null;
     this._step = 0;
     this._nextTime = 0;
+    this._stepsPerBar = STEPS_PER_BAR;
     this._loopSteps = 32;
     this._def = null;
     this._noise = null;
@@ -166,8 +280,10 @@ export class MusicEngine {
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
 
     this.stop();
-    this._def = ARRANGEMENTS[this.trackId] || ARRANGEMENTS.lounge;
-    this._loopSteps = this._def.chords.length * STEPS_PER_BAR;
+    this._def = ARRANGEMENTS[this.trackId] || ARRANGEMENTS.carol;
+    this._stepsPerBar = this._def.stepsPerBar || STEPS_PER_BAR;
+    const barCount = this._def.bars ? this._def.bars.length : this._def.chords.length;
+    this._loopSteps = barCount * this._stepsPerBar;
     this._step = 0;
     this._nextTime = ctx.currentTime + 0.08;
     this.playing = true;
@@ -272,13 +388,20 @@ export class MusicEngine {
 
     const swingOffset = step % 2 === 1 ? def.swing * this._stepDur() : 0;
     const t = time + swingOffset;
-    const bar = Math.floor(step / STEPS_PER_BAR);
-    const beat = step % STEPS_PER_BAR;
+    const stepsPerBar = this._stepsPerBar || STEPS_PER_BAR;
+    const bar = Math.floor(step / stepsPerBar);
+    const beat = step % stepsPerBar;
+
+    if (def.bars) {
+      this._scheduleBarStep(ctx, t, beat, def.bars[bar % def.bars.length], stepsPerBar, def);
+      return;
+    }
+
     const chord = def.chords[bar % def.chords.length];
 
     // pad: one slow chord per bar
-    if (step % STEPS_PER_BAR === 0) {
-      this._pad(ctx, t, chord, this._stepDur() * STEPS_PER_BAR, 0.09);
+    if (beat === 0) {
+      this._pad(ctx, t, chord, this._stepDur() * stepsPerBar, 0.09);
     }
 
     // bass: root on 1, fifth-ish on 3, a passing note on the "and" of 4
@@ -294,6 +417,31 @@ export class MusicEngine {
     // brushed snare on 2 and 4
     if (def.drums && (beat === 2 || beat === 6)) {
       this._brush(ctx, t, beat === 6 ? 0.05 : 0.035);
+    }
+  }
+
+  _scheduleBarStep(ctx, t, beat, barDef, stepsPerBar, def) {
+    const stepDur = this._stepDur();
+
+    if (beat === 0 && barDef.chord) {
+      this._pad(ctx, t, barDef.chord, stepDur * stepsPerBar, 0.075);
+    }
+
+    if (beat === 0 && barDef.bass != null) {
+      this._bass(ctx, t, barDef.bass, stepDur * (stepsPerBar * 0.85), 0.14);
+    }
+
+    const voices = [
+      [barDef.melody, 1.25, 0.048, def.brightness],
+      [barDef.chime, 1.15, 0.034, (def.brightness || 0.5) * 0.8],
+    ];
+    for (const [events, sustain, gain, brightness] of voices) {
+      if (!events) continue;
+      for (const [evStep, midi, durSteps] of events) {
+        if (evStep === beat) {
+          this._bell(ctx, t, midi, stepDur * durSteps * sustain, gain, brightness);
+        }
+      }
     }
   }
 
@@ -377,30 +525,65 @@ export class MusicEngine {
   }
 
   _pluck(ctx, t, midi, dur, gain, brightness = 0.5) {
+    this._tone(ctx, t, midi, dur, gain, {
+      osc1: 'triangle',
+      osc2: 'sine',
+      ratio2: 2.01,
+      lpStart: 1200 + brightness * 2600,
+      lpEnd: 700,
+      q: 0.9,
+      attack: 0.012,
+      g2Peak: gain * 0.3,
+      g2Dur: dur * 0.4,
+      tail: 0.05,
+    });
+  }
+
+  /** Warm celesta / music-box tone used for melodic holiday motifs. */
+  _bell(ctx, t, midi, dur, gain, brightness = 0.5) {
+    this._tone(ctx, t, midi, dur, gain, {
+      osc1: 'sine',
+      osc2: 'triangle',
+      ratio2: 2,
+      lpStart: 1600 + brightness * 2200,
+      lpEnd: 900,
+      q: 0.6,
+      attack: 0.01,
+      midGain: gain * 0.45,
+      g2Peak: gain * 0.22,
+      g2Dur: dur * 0.3,
+      tail: 0.06,
+    });
+  }
+
+  _tone(ctx, t, midi, dur, gain, opts) {
     const freq = midiToFreq(midi);
     const osc = ctx.createOscillator();
-    osc.type = 'triangle';
+    osc.type = opts.osc1;
     osc.frequency.value = freq;
 
     const osc2 = ctx.createOscillator();
-    osc2.type = 'sine';
-    osc2.frequency.value = freq * 2.01;
+    osc2.type = opts.osc2;
+    osc2.frequency.value = freq * opts.ratio2;
 
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(1200 + brightness * 2600, t);
-    lp.frequency.exponentialRampToValueAtTime(700, t + dur);
-    lp.Q.value = 0.9;
+    lp.frequency.setValueAtTime(opts.lpStart, t);
+    lp.frequency.exponentialRampToValueAtTime(opts.lpEnd, t + dur);
+    lp.Q.value = opts.q;
 
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(gain, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(gain, t + opts.attack);
+    if (opts.midGain) {
+      g.gain.exponentialRampToValueAtTime(opts.midGain, t + dur * 0.35);
+    }
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
 
     const g2 = ctx.createGain();
     g2.gain.setValueAtTime(0.0001, t);
-    g2.gain.exponentialRampToValueAtTime(gain * 0.3, t + 0.008);
-    g2.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.4);
+    g2.gain.exponentialRampToValueAtTime(opts.g2Peak, t + 0.008);
+    g2.gain.exponentialRampToValueAtTime(0.0001, t + opts.g2Dur);
 
     osc.connect(lp);
     osc2.connect(g2);
@@ -409,8 +592,8 @@ export class MusicEngine {
     this._track(g);
     osc.start(t);
     osc2.start(t);
-    osc.stop(t + dur + 0.05);
-    osc2.stop(t + dur + 0.05);
+    osc.stop(t + dur + opts.tail);
+    osc2.stop(t + dur + opts.tail);
   }
 
   _bass(ctx, t, midi, dur, gain) {
