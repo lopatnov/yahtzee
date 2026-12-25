@@ -11,8 +11,8 @@
     <link rel="icon" href="data:," />
     <title>Poker Dice — Yahtzee</title>
     <style>#linkedin-hud{aspect-ratio:1;border-radius:50%;justify-content:center;align-items:center;width:2.9rem;height:2.9rem;padding:0;text-decoration:none;display:inline-flex}#linkedin-hud svg{width:1.15rem;height:1.15rem;display:block}#linkedin-hud:focus-visible{outline-offset:2px;outline:2px solid #e8c37a}#linkedin-hud .visually-hidden{clip-path:inset(50%);white-space:nowrap;border:0;width:1px;height:1px;margin:-1px;padding:0;position:absolute;overflow:hidden}</style>
-    <script type="module" crossorigin src="./assets/index-DZf7mM3k.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BjO0Ys3g.css">
+    <script type="module" crossorigin src="./assets/index-BCyGyxHZ.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CtD7dJpc.css">
   </head>
   <body>
     <div id="stage" class="stage"></div>
@@ -55,33 +55,46 @@
           </svg>
           <span id="roll-label" class="roll-label">Roll</span>
         </button>
-        <button
-          id="music-btn"
-          class="btn btn-ghost"
-          type="button"
-          aria-pressed="true"
-          title="Music"
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" class="icon-note">
-            <path
-              d="M9 17.5a2.5 2.5 0 1 1-1.6-2.34V6.2l9-1.7v8.6a2.5 2.5 0 1 1-1.6-2.34"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.7"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
-        </button>
-        <button
-          id="music-next-btn"
-          class="btn btn-ghost"
-          type="button"
-          title="Next track"
-          aria-label="Next track"
-        >
-          ⏭
-        </button>
+        <div class="music-ctl">
+          <button
+            id="music-btn"
+            class="btn btn-ghost"
+            type="button"
+            aria-pressed="true"
+            title="Music"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" class="icon-note">
+              <path
+                d="M9 17.5a2.5 2.5 0 1 1-1.6-2.34V6.2l9-1.7v8.6a2.5 2.5 0 1 1-1.6-2.34"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+          <button
+            id="music-next-btn"
+            class="btn btn-ghost"
+            type="button"
+            title="Next track"
+            aria-label="Next track"
+          >
+            ⏭
+          </button>
+          <input
+            id="music-vol"
+            class="music-vol"
+            type="range"
+            min="0"
+            max="100"
+            step="1"
+            value="60"
+            aria-label="Music volume"
+            title="Music volume"
+          />
+        </div>
         <button
           id="mute-btn"
           class="btn btn-ghost"
