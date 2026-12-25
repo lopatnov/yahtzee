@@ -65,6 +65,18 @@ function randomDice() {
 }
 
 export class Game {
+  phase = 'playing';
+  round = 1;
+  currentPlayer = 0;
+  rollsLeft = 3;
+  /** @type {number[]|null} */
+  dice = null;
+  busy = false;
+  yahtzeeShown = false;
+  muted = false;
+  ranking = [];
+  winner = null;
+
   /**
    * @param {{table:any, players:{name:string,isBot:boolean,diceSet:number}[], fast?:boolean}} options
    */
@@ -81,18 +93,6 @@ export class Game {
       diceSet: Number.isInteger(player.diceSet) ? player.diceSet : index % 4,
       card: emptyCard(),
     }));
-
-    this.phase = 'playing';
-    this.round = 1;
-    this.currentPlayer = 0;
-    this.rollsLeft = 3;
-    /** @type {number[]|null} */
-    this.dice = null;
-    this.busy = false;
-    this.yahtzeeShown = false;
-    this.muted = false;
-    this.ranking = [];
-    this.winner = null;
 
     this.el = {
       hud: document.getElementById('hud'),
@@ -111,6 +111,7 @@ export class Game {
       confetti: document.getElementById('confetti'),
       musicBtn: document.getElementById('music-btn'),
       musicNextBtn: document.getElementById('music-next-btn'),
+      musicVol: document.getElementById('music-vol'),
       helpBtn: document.getElementById('help-btn'),
       helpPanel: document.getElementById('help-panel'),
       linkedin: document.getElementById('linkedin-hud'),
@@ -128,6 +129,17 @@ export class Game {
     });
     this.el.musicBtn?.addEventListener('click', () => this.toggleMusic());
     this.el.musicNextBtn?.addEventListener('click', () => this.nextMusic());
+    if (this.el.musicVol) {
+      this.el.musicVol.value = String(Math.round(this.audio.getMusicVolume() * 100));
+      this.el.musicVol.addEventListener('input', () => {
+        const pct = Math.max(0, Math.min(100, Number(this.el.musicVol.value) || 0));
+        this.audio.musicVolume(pct / 100);
+        this.updateMusicVolumeControl();
+      });
+      // Release pointer focus so Space keeps rolling dice after mouse/touch drag,
+      // while keyboard-focused range interaction remains excluded from Space.
+      this.el.musicVol.addEventListener('pointerup', () => this.el.musicVol.blur());
+    }
     this.applyChromeLabels();
     this.updateMusicButton();
 
@@ -181,6 +193,8 @@ export class Game {
       el.musicNextBtn.title = next;
       el.musicNextBtn.setAttribute('aria-label', next);
     }
+
+    this.updateMusicVolumeControl();
 
     if (el.muteBtn) {
       const mute = this.muted ? t('sound.off') : t('sound.on');
@@ -473,6 +487,18 @@ export class Game {
     const title = playing ? t('music.playing', { name }) : t('music.paused');
     btn.title = title;
     btn.setAttribute('aria-label', title);
+  }
+
+  updateMusicVolumeControl() {
+    const slider = this.el.musicVol;
+    if (!slider) return;
+    const pct = Math.max(0, Math.min(100, Math.round(this.audio.getMusicVolume() * 100)));
+    slider.value = String(pct);
+    const label = t('music.volumeValue', { n: pct });
+    slider.title = label;
+    slider.setAttribute('aria-label', t('music.volume'));
+    slider.setAttribute('aria-valuetext', label);
+    slider.style.background = `linear-gradient(90deg, rgba(232, 195, 122, 0.78) ${pct}%, rgba(232, 195, 122, 0.22) ${pct}%)`;
   }
 
   toggleMute() {

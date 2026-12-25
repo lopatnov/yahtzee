@@ -1048,7 +1048,12 @@ thead .pl.active-col {
 
   .hud-actions {
     width: 100%;
+    flex-wrap: wrap;
     justify-content: flex-end;
+  }
+
+  .music-vol {
+    width: 3.6rem;
   }
 
   .btn-roll {
@@ -1118,6 +1123,82 @@ thead .pl.active-col {
   height: 1.2em;
   display: block;
   margin: 0 auto;
+}
+
+.music-ctl {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  height: 2.9rem;
+  padding: 0 0.7rem 0 0.2rem;
+  border: 1px solid $gold-dim;
+  border-radius: 999px;
+  background: $glass;
+  backdrop-filter: blur(10px) saturate(1.1);
+  -webkit-backdrop-filter: blur(10px) saturate(1.1);
+
+  .btn-ghost {
+    width: 2.35rem;
+    height: 2.35rem;
+    padding: 0;
+    border-color: transparent;
+
+    &:hover:not(:disabled) {
+      border-color: rgba(232, 195, 122, 0.35);
+    }
+  }
+}
+
+.music-vol {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 4.5rem;
+  height: 0.28rem;
+  margin: 0 0.1rem 0 0.2rem;
+  border-radius: 999px;
+  background: rgba(232, 195, 122, 0.24);
+  cursor: pointer;
+  accent-color: $gold;
+
+  &::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 0.85rem;
+    height: 0.85rem;
+    border-radius: 50%;
+    background: linear-gradient(180deg, #f3d99d 0%, $gold 100%);
+    border: 1px solid rgba(36, 23, 9, 0.75);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+
+    @media (prefers-reduced-motion: no-preference) {
+      transition: transform 0.12s ease;
+    }
+  }
+
+  &::-moz-range-thumb {
+    width: 0.85rem;
+    height: 0.85rem;
+    border-radius: 50%;
+    background: linear-gradient(180deg, #f3d99d 0%, $gold 100%);
+    border: 1px solid rgba(36, 23, 9, 0.75);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+
+    @media (prefers-reduced-motion: no-preference) {
+      transition: transform 0.12s ease;
+    }
+  }
+
+  &:hover::-webkit-slider-thumb,
+  &:focus-visible::-webkit-slider-thumb,
+  &:hover::-moz-range-thumb,
+  &:focus-visible::-moz-range-thumb {
+    transform: scale(1.15);
+  }
+
+  &:focus-visible {
+    outline: 2px solid $gold;
+    outline-offset: 4px;
+  }
 }
 
 .btn-help {
